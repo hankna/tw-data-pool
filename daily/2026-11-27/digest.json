@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-11-29T00:21:57+08:00",
- "snapshot_id": "8cf7d404",
+ "generated_at": "2026-11-29T21:24:29+08:00",
+ "snapshot_id": "e7080c10",
  "calendar": {
   "tw_last": "2026-11-27",
   "tw_prev": "2026-11-26",
@@ -69,6 +69,39 @@
    },
    "xcheck": "match",
    "rev": 0
+  },
+  "fut_flow": {
+   "asof": "2026-11-27",
+   "status": "ok",
+   "src": "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate",
+   "v": {
+    "buy_lots": 53803,
+    "buy_k": 423466852,
+    "sell_lots": 53882,
+    "sell_k": 424021057,
+    "net_oi": -107503
+   }
+  },
+  "fut_retail": {
+   "asof": "2026-11-27",
+   "status": "ok",
+   "src": "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate+futDataDown",
+   "v": {
+    "mtx": {
+     "inst_net_oi": 3711,
+     "market_oi": 33852,
+     "retail_net": -3711,
+     "retail_pct": -10.96,
+     "chg_pct": null
+    },
+    "tmf": {
+     "inst_net_oi": -38628,
+     "market_oi": 70938,
+     "retail_net": 38628,
+     "retail_pct": 54.45,
+     "chg_pct": null
+    }
+   }
   },
   "opt_inst": {
    "asof": "2026-11-27",
@@ -582,7 +615,32 @@
     "2026-11-27",
     39308.08
    ]
-  ]
+  ],
+  "fi_cost": {
+   "method": "加權平均成本法：淨部位增加時以外資當天買進或賣出的成交均價入帳，減少時成本不變（只算臺股期貨）",
+   "start": "2024-11-27",
+   "net_oi": -107503,
+   "avg_cost": 43785.0,
+   "alt_start": "2025-11-27",
+   "alt_cost": 43786.0,
+   "gap_pct": 0.0,
+   "confidence": "高",
+   "per100_bn": -21.5,
+   "settle": 39350.0,
+   "unreal_bn": 953.45,
+   "distance_pts": 4435.0
+  },
+  "vix_rank": {
+   "close": 51.94,
+   "pct": 95.0,
+   "window": "近 80 個交易日",
+   "since": "2026-08-03",
+   "lo": 21.22,
+   "hi": 58.38,
+   "median": 29.51,
+   "n": 80,
+   "vs_rv20": 0.82
+  }
  },
  "health": {
   "alert": false,
