@@ -11,6 +11,8 @@ SERIES = {
     "taiex_daily": ["date", "open", "high", "low", "close", "turnover_bn"],
     "inst_daily": ["date", "foreign_bn", "trust_bn", "dealer_bn", "total_bn"],
     "fut_oi": ["date", "foreign_net_oi", "trust_net_oi", "dealer_net_oi"],
+    "fut_flow": ["date", "buy_lots", "buy_k", "sell_lots", "sell_k", "net_oi"],
+    "retail_daily": ["date", "mtx_inst_net", "mtx_oi", "mtx_retail_pct", "tmf_inst_net", "tmf_oi", "tmf_retail_pct"],
     "opt_pc": ["date", "pc_oi_pct", "pc_vol_pct", "put_oi", "call_oi"],
     "vix_daily": ["date", "close", "close_1min_avg"],
     "margin_daily": ["date", "balance_bn", "short_balance"],

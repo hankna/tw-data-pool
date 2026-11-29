@@ -76,7 +76,7 @@ GitHub Actions（每天 9 次，見第 5 節）
 
 ### 4.2 項目與來源
 
-17 個項目的來源順序、欄位、單位、檢核範圍、預計公布時間全部在 `pool/catalog.json`。重點定義：
+19 個項目的來源順序、欄位、單位、檢核範圍、預計公布時間全部在 `pool/catalog.json`。重點定義：
 
 | 項目 | 主來源 | 備援 | 容易錯的地方 |
 |---|---|---|---|
@@ -89,11 +89,22 @@ GitHub Actions（每天 9 次，見第 5 節）
 | large_traders | 期交所 OpenAPI | 期交所 largeTraderFutDown CSV（OpenAPI 晚一天時） | 取 TX、全部月份（OpenAPI 999912、CSV 999999）；2026-11-24 兩來源逐欄相同 |
 | vix | 期交所月檔 | FinMind（需金鑰） | Big5、Tab 分隔 |
 | opt_struct 選擇權籌碼與波動結構 | 期交所 optDataDown（當日與前一交易日）＋callsAndPutsDateDown＋VIX 月檔 | 無 | 2026-11-26 新增，定義見 `docs/OPT_STRUCT.md`；非關鍵項目，只給盤後事實 |
+| fut_flow 外資臺股期貨當日成交 | 期交所 OpenAPI（和 fut_inst 同一份） | 無 | 2026-11-29 新增。契約金額（千元）×1000÷口數÷200＝外資當天買進或賣出成交均價，供 derived.fi_cost 估計外資期貨成本 |
+| fut_retail 小台、微台散戶多空比 | 期交所 OpenAPI（三大法人淨未平倉）＋futDataDown MTX、TMF（全市場未平倉） | 無 | 2026-11-29 新增。散戶多空比＝−三大法人淨未平倉÷全市場未平倉；全市場只加一般時段、單式契約（不含「/」價差列） |
 | margin | 證交所 MI_MARGN | FinMind | 單位仟元與元 |
 | usd_twd | 臺灣銀行牌告匯率 CSV（rate.bot.com.tw/xrt/flcsv/0/日期） | FinMind | 這是臺銀牌告，不是台北外匯經紀收盤價；臺銀一天掛牌多次，當日牌價 16:30 後才收錄（讀穿、強制重抓同樣適用）；回應檔名（ExchangeRate@YYYYMMDDHHMM.csv）缺少或資料日與請求日不符就拒收改走 FinMind；11/20、11/24、11/25 兩來源相同 |
 | us_index、us_stock、us_vix、us_yield | FinMind | 無（報告自行外搜） | 台灣 06:00 後才更新 |
 
 不在範圍：盤中資料（照舊讀主機快照 `midday_latest.json`、`day_path_latest.json`）、新聞與事件、原油黃金比特幣、Apollo、SemiAnalysis、個股。
+
+### 4.2.1 需要長序列的衍生值（2026-11-29 新增，`pool/history.py`）
+
+| 衍生值 | 算法 | 限制 |
+|---|---|---|
+| `derived.fi_cost` 外資臺股期貨估計成本 | 加權平均成本法：淨部位往同方向增加時，以外資當天的買進（淨買）或賣出（淨賣）成交均價併入成本；減少時成本不變；反手時重新起算。另以一年前為起點再算一次，兩者差距決定把握度（<1% 高、<3% 中、其餘低）。輸出平均成本、浮動損益（以台指期近月結算價計，億元）、每 100 點損益、成本與結算價的距離 | 只算臺股期貨（不含小台、微台）；成交均價是當天全部買進或賣出的平均，不是那幾口新倉的真實成本。是估計值，報告引用時要標「估計」 |
+| `derived.vix_rank` 台指 VIX 百分位 | 最近 250 個交易日裡小於等於當日值的比例，加上高低、中位數與對 20 日實際波動的倍數 | 期交所官網的 VIX 月檔只留最近幾個月，更早的要向期交所 E-Data Shop 購買。樣本不足 250 日時 `window` 寫「近 N 個交易日」，報告不得寫成一年百分位 |
+
+序列太短時（外資成交少於 400 日、散戶多空比少於 200 日、VIX 少於 60 日），執行時會自動向期交所回補一次：三大法人兩次區間查詢（每次可查一年）、小台與微台日行情各 13 個月（一次只能查一個月）、VIX 月檔。實測約 80 秒，同一天只試一次（`logs/backfill.json`），失敗只印執行日誌，不影響當天的項目。
 
 ### 4.3 data 分支目錄
 
@@ -103,12 +114,15 @@ daily/2026-11-20/digest.json            每次有變動就覆蓋當日這一份
 series/taiex_daily.csv                  date,open,high,low,close,turnover_bn
 series/inst_daily.csv                   date,foreign_bn,trust_bn,dealer_bn,total_bn
 series/fut_oi.csv                       date,foreign_net_oi,trust_net_oi,dealer_net_oi
+series/fut_flow.csv                     date,buy_lots,buy_k,sell_lots,sell_k,net_oi（外資臺股期貨；首次自動回補約兩年）
+series/retail_daily.csv                 date,mtx_inst_net,mtx_oi,mtx_retail_pct,tmf_inst_net,tmf_oi,tmf_retail_pct（首次自動回補約一年）
 series/opt_pc.csv                       date,pc_oi_pct,pc_vol_pct,put_oi,call_oi
 series/vix_daily.csv                    date,close,close_1min_avg
 series/margin_daily.csv                 date,balance_bn,short_balance
 series/opt_struct.csv                   選擇權籌碼與波動結構每日一列（影子期帳本，欄位見 pool/optstruct.py 的 SERIES_COLS）
 series/tw_calendar.csv                  date（交易日；每週更新）
 series/availability.csv                 date,item,first_ok_at,src（最近 60 天）
+logs/backfill.json                      最近一次歷史回補的日期與結果（同一天只試一次）
 logs/run_log.csv                        run_at,trigger,scheduled_for,delay_min,filled,pending,missing,conflict,seconds,note
 logs/health.json                        每週產生：各項目公布時間分布、排程延遲分布、建議調整
 ```

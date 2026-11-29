@@ -9,7 +9,7 @@ import datetime as dt
 import sys
 import time
 from pathlib import Path
-from . import calendar as cal_mod, digest as dg
+from . import calendar as cal_mod, digest as dg, history
 from .derive import derive
 from .optstruct import series_row as _opt_row
 from .http import Http
@@ -55,6 +55,12 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str):
     if (e := g("vix")):
         v = e["v"]
         store.upsert("vix_daily", [{"date": e["asof"], "close": v["close"], "close_1min_avg": v["close_1min_avg"]}])
+    if (e := g("fut_flow")):
+        store.upsert("fut_flow", [{"date": e["asof"], **e["v"]}])
+    if (e := g("fut_retail")):
+        v = e["v"]
+        store.upsert("retail_daily", [{"date": e["asof"], **{f"{k}_{f}": v[k][src] for k in ("mtx", "tmf")
+                                       for f, src in (("inst_net", "inst_net_oi"), ("oi", "market_oi"), ("retail_pct", "retail_pct"))}}])
     if (e := g("margin")):
         v = e["v"]
         store.upsert("margin_daily", [{"date": e["asof"], "balance_bn": v["balance_bn"], "short_balance": v["short_balance"]}])
@@ -135,6 +141,13 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     tc = items.get("taiex", {}).get("v", {}).get("close") if items.get("taiex", {}).get("status") in DONE else None
     vc = items.get("vix", {}).get("v", {}).get("close") if items.get("vix", {}).get("status") in DONE else None
     derived = derive(store.rows("taiex_daily"), tc, vc, cal["tw_last"])
+    # 外資期貨估計成本、VIX 一年百分位要長序列：太短就先回補（同一天只試一次，失敗不影響其他項目）
+    if items.get("fut_flow", {}).get("status") in DONE or items.get("vix", {}).get("status") in DONE:
+        history.ensure(http, store, parse_date(cal["tw_last"]), now.date())
+    txd = items.get("tx_day", {})
+    settle = txd.get("v", {}).get("settle") if txd.get("status") in DONE and txd.get("asof") == cal["tw_last"] else None
+    derived["fi_cost"] = history.fi_cost(store.rows("fut_flow"), cal["tw_last"], settle)
+    derived["vix_rank"] = history.vix_rank(store.rows("vix_daily"), cal["tw_last"], derived.get("rv20_annual_pct"))
     filled = sum(1 for e in items.values() if e.get("fresh"))
     for e in items.values():
         e.pop("fresh", None)

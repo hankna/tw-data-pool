@@ -98,6 +98,36 @@
    },
    "note": "OpenAPI 只給最新一日：回傳 Date 不等於 D 就視為尚未公布，改用下一個來源。chg 需要前一日值，取自 series/fut_oi.csv。"
   },
+  "fut_flow": {
+   "group": "tw_close",
+   "due": "15:30",
+   "sources": [
+    "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate"
+   ],
+   "fields": {
+    "buy_lots|sell_lots": "口，外資及陸資臺股期貨當日多方、空方交易口數",
+    "buy_k|sell_k": "千元，對應的交易契約金額",
+    "net_oi": "口，淨未平倉（同 fut_inst.foreign.net_oi）"
+   },
+   "note": "契約金額×1000÷口數÷200＝外資當日買進或賣出成交均價；derived.fi_cost 用它估計外資期貨持倉成本。歷史由 futContractsDateDown 回補（一次可查一年）。"
+  },
+  "fut_retail": {
+   "group": "tw_close",
+   "due": "15:30",
+   "sources": [
+    "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate+futDataDown(MTX,TMF)"
+   ],
+   "fields": {
+    "mtx|tmf": {
+     "inst_net_oi": "口，三大法人淨未平倉合計",
+     "market_oi": "口，全市場未平倉（一般時段、單式契約合計）",
+     "retail_net": "口，散戶淨部位＝−inst_net_oi",
+     "retail_pct": "%，散戶多空比＝retail_net÷market_oi×100，正值偏多",
+     "chg_pct": "百分點，對前一交易日"
+    }
+   },
+   "note": "小台＝小型臺指期貨（MTX），微台＝微型臺指期貨（TMF）。常見的反向指標：散戶愈偏多，指數愈容易往讓散戶難受的方向走。"
+  },
   "opt_inst": {
    "group": "tw_close",
    "due": "15:30",
@@ -325,7 +355,9 @@
   "sigma1_rv_pts": "taiex.close × rv20_annual_pct ÷ 100 ÷ √252",
   "sigma1_vix_pts": "taiex.close × vix.close ÷ 100 ÷ √252（vix 不是 ok 就不輸出）",
   "closes_7": "最近 7 個交易日收盤 [日期, 收盤]",
-  "_不做": "8 成區間、k 值、費波那契刻度、情境機率屬於各報告的研判，不放進資料池。"
+  "_不做": "8 成區間、k 值、費波那契刻度、情境機率屬於各報告的研判，不放進資料池。",
+  "fi_cost": "外資臺股期貨估計持倉成本（加權平均成本法，series/fut_flow.csv 從最早一筆累算）：avg_cost、net_oi、unreal_bn（以 tx_day.settle 計的浮動損益，億元）、per100_bn（每漲 100 點損益，億元）、distance_pts（成本−結算價）；另以一年前為起點再算一次（alt_cost），兩者差距 gap_pct 決定 confidence（<1% 高、<3% 中、其餘低）。累算不到 120 個交易日不輸出。這是估計值，不含小台與盤中進出細節。",
+  "vix_rank": "台指 VIX 在最近 250 個交易日的百分位 pct（小於等於當日值的比例）、高低 lo／hi、中位數 median、樣本數 n、起算日 since，以及對 20 日實際波動的倍數 vs_rv20。期交所官網的 VIX 月檔只留最近幾個月，樣本不足 250 日時 window 寫「近 N 個交易日」，報告要照實標示，不能寫成一年百分位；樣本不到 60 個不輸出。"
  },
  "profiles": {
   "_說明": "各報告需要的項目與日期。tw 欄位：prev＝報告日之前最近一個交易日；today＝報告日當天。night：latest＝最近一個已結束的夜盤。",
@@ -369,7 +401,10 @@
     "large_traders",
     "margin",
     "usd_twd",
-    "vix"
+    "vix",
+    "fut_flow",
+    "fut_retail",
+    "tx_day"
    ]
   },
   "midday": {
@@ -402,7 +437,9 @@
     "vix",
     "usd_twd",
     "margin",
-    "opt_struct"
+    "opt_struct",
+    "fut_flow",
+    "fut_retail"
    ],
    "allow_prev": [
     "margin"

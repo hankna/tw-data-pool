@@ -125,6 +125,8 @@ REG = {
     "tpex": {"FinMind": finmind.tpex, "TPEx": tpex.tpex},
     "inst_spot": {"TWSE": twse.inst_spot, "FinMind": finmind.inst_spot},
     "fut_inst": {"TAIFEX": taifex.fut_inst, "FinMind": finmind.fut_inst},
+    "fut_flow": {"TAIFEX": taifex.fut_flow},
+    "fut_retail": {"TAIFEX": taifex.fut_retail},
     "opt_inst": {"TAIFEX": taifex.opt_inst, "FinMind": finmind.opt_inst},
     "tx_day": {"TAIFEX": taifex.tx_day, "FinMind": finmind.tx_day},
     "tx_night": {"TAIFEX": taifex.tx_night, "FinMind": finmind.tx_night},

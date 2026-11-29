@@ -53,6 +53,69 @@ def _prev_fut(ctx):
         return {}
 
 
+# ---- 外資臺股期貨的當日成交（估計外資期貨成本用）與小台、微台散戶多空比 ----
+_RETAIL = {"mtx": ("小型臺指期貨", "MTX"), "tmf": ("微型臺指期貨", "TMF")}
+
+
+def flow_row(r) -> dict:
+    """OpenAPI 或 futContractsDateDown 的外資臺股期貨列 → 買賣口數、契約金額（千元）與淨未平倉。"""
+    return {"buy_lots": _i(r[0]), "buy_k": _i(r[1]), "sell_lots": _i(r[2]), "sell_k": _i(r[3]), "net_oi": _i(r[4])}
+
+
+def fut_flow(ctx):
+    """外資臺股期貨當日多空交易口數與契約金額、淨未平倉（OpenAPI，和 fut_inst 同一份回應）。
+    契約金額 ÷ 口數 ÷ 每點 200 元＝外資當天的買進或賣出成交均價，資料池用它估計外資期貨的持倉成本。"""
+    D = ctx.d("tw_last")
+    rows = _open(ctx, _FUT)
+    _check_date(rows, D, "期貨法人")
+    hit = [r for r in rows if r["ContractCode"] == "臺股期貨" and r["Item"] == "外資及陸資"]
+    if len(hit) != 1:
+        raise SourceError("外資臺股期貨缺列")
+    r = hit[0]
+    return flow_row([r["TradingVolume(Long)"], r["TradingValue(Long)(Thousands)"], r["TradingVolume(Short)"],
+                     r["TradingValue(Short)(Thousands)"], r["OpenInterest(Net)"]]), D
+
+
+def market_oi(rows, d, code):
+    """futDataDown 一般時段、單式契約（到期月份不含「/」）的未沖銷契約數合計＝全市場未平倉。"""
+    key = iso(d).replace("-", "/")
+    vals = [num(r[11]) for r in rows if len(r) > 17 and r[1].strip() == code and r[0] == key
+            and "/" not in r[2] and r[17].strip() == "一般" and num(r[11]) is not None]
+    return int(sum(vals)) if vals else None
+
+
+def retail_calc(inst_net: int, oi: int) -> dict:
+    """散戶多空比＝散戶淨部位 ÷ 全市場未平倉。散戶多單＝全市場−法人多單、散戶空單＝全市場−法人空單，
+    兩者相減就是「三大法人淨未平倉」的相反數。正值代表散戶偏多。"""
+    return {"inst_net_oi": inst_net, "market_oi": oi, "retail_net": -inst_net,
+            "retail_pct": rnd(-inst_net / oi * 100, 2) if oi else None}
+
+
+def fut_retail(ctx):
+    """小台（MTX）與微台（TMF）散戶多空比：三大法人淨未平倉取 OpenAPI，全市場未平倉取 futDataDown。"""
+    D = ctx.d("tw_last")
+    rows = _open(ctx, _FUT)
+    _check_date(rows, D, "期貨法人")
+    prev = {}
+    if ctx.series is not None:
+        for r in ctx.series.rows("retail_daily"):
+            if r["date"] < iso(D):
+                prev = r
+    out = {}
+    for k, (name, code) in _RETAIL.items():
+        inst = [r for r in rows if r["ContractCode"] == name and r["Item"] in _ITEM]
+        if len(inst) != 3:
+            raise SourceError(f"{name}法人缺列")
+        oi = market_oi(_csv(ctx, "futDataDown", code, D), D, code)
+        if not oi:
+            raise NotYet(f"期交所 futDataDown 尚無 {code} {iso(D)} 未平倉")
+        v = retail_calc(sum(_i(r["OpenInterest(Net)"]) for r in inst), oi)
+        old = num(prev.get(f"{k}_retail_pct")) if prev else None
+        v["chg_pct"] = rnd(v["retail_pct"] - old, 2) if old is not None and v["retail_pct"] is not None else None
+        out[k] = v
+    return out, D
+
+
 def opt_inst(ctx):
     D = ctx.d("tw_last")
     rows = _open(ctx, _OPT)
