@@ -1,0 +1,192 @@
+"""歷史回補與兩個需要長序列的衍生值（外資期貨估計成本、台指 VIX 一年百分位）。
+
+資料池每天只追加當天一列，外資成本要從夠早的起點累算、VIX 百分位要盡量長的收盤，所以序列太短時
+自動向期交所回補一次（三大法人兩次區間查詢、小台與微台日行情各 13 個月、VIX 月檔）。
+期交所官網的 VIX 月檔只保留最近幾個月（更早的歷史要向期交所 E-Data Shop 購買），所以 VIX 百分位
+先用現有的天數算、標明樣本數，之後每天累積，滿 250 個交易日後才是真正的一年百分位。
+回補失敗不影響當天的項目，只是衍生值暫時算不出來；同一天最多重試一次（logs/backfill.json）。
+"""
+from __future__ import annotations
+import csv
+import datetime as dt
+import io
+import json
+import sys
+from .sources import taifex
+from .util import iso, num, rnd, parse_date
+
+FLOW_MIN, RETAIL_MIN, VIX_MIN = 400, 200, 60      # 序列少於這些列數就回補（VIX 官網只留幾個月，門檻放低）
+COST_MIN_ROWS = 120                              # 成本至少要累算這麼多個交易日才輸出
+VIX_WIN, VIX_MIN_N = 250, 60                     # 百分位用最近 250 個交易日（不足就用現有的），少於 60 個不輸出
+TX_POINT = 200                                    # 臺股期貨每點 200 元
+
+
+# ---------------- 回補 ----------------
+def _inst_range(http, a: dt.date, b: dt.date):
+    """futContractsDateDown：所有期貨商品的三大法人，可一次查一年。回傳 CSV 列（Big5 已解碼）。"""
+    raw = http.bytes("https://www.taifex.com.tw/cht/3/futContractsDateDown",
+                     post={"queryStartDate": iso(a).replace("-", "/"), "queryEndDate": iso(b).replace("-", "/"), "commodityId": ""})
+    return list(csv.reader(io.StringIO(raw.decode("big5", "ignore"))))
+
+
+def _month_ranges(D: dt.date, months: int):
+    """往回 months 個月份，每段為 (該月第一天, 該月最後一天或 D)。日行情一次只能查一個月。"""
+    out, y, m = [], D.year, D.month
+    for _ in range(months):
+        first = dt.date(y, m, 1)
+        nxt = dt.date(y + (m == 12), m % 12 + 1, 1)
+        out.append((first, min(nxt - dt.timedelta(days=1), D)))
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    return out
+
+
+def backfill(http, store, D: dt.date) -> list:
+    """序列太短就回補，回傳做了哪些事（只印到執行日誌，不進 digest）。"""
+    done = []
+    need_flow = len(store.rows("fut_flow")) < FLOW_MIN
+    need_retail = len(store.rows("retail_daily")) < RETAIL_MIN
+    if need_flow or need_retail:
+        rows = []
+        for a, b in ((D - dt.timedelta(days=730), D - dt.timedelta(days=366)), (D - dt.timedelta(days=365), D)):
+            rows += _inst_range(http, a, b)
+        flow, inst = {}, {}
+        for r in rows:
+            if len(r) < 14 or not r[0][:4].isdigit():
+                continue
+            d, name, who = r[0].strip().replace("/", "-"), r[1].strip(), r[2].strip()
+            if name == "臺股期貨" and who == "外資及陸資":
+                flow[d] = {"date": d, **taifex.flow_row([r[3], r[4], r[5], r[6], r[13]])}
+            for k, (cname, _code) in taifex._RETAIL.items():
+                if name == cname and who in taifex._ITEM:
+                    inst.setdefault(d, {}).setdefault(k, 0)
+                    inst[d][k] += int(num(r[13]) or 0)
+        if need_flow and flow:
+            store.upsert("fut_flow", sorted(flow.values(), key=lambda x: x["date"]))
+            done.append(f"fut_flow 回補 {len(flow)} 日")
+        if need_retail and inst:
+            oi = {}
+            for a, b in _month_ranges(D, 13):
+                for k, (_cname, code) in taifex._RETAIL.items():
+                    raw = http.bytes("https://www.taifex.com.tw/cht/3/futDataDown", post={
+                        "down_type": "1", "commodity_id": code,
+                        "queryStartDate": iso(a).replace("-", "/"), "queryEndDate": iso(b).replace("-", "/")})
+                    crow = list(csv.reader(io.StringIO(raw.decode("big5", "ignore"))))
+                    for d in {x[0] for x in crow if x and x[0][:4].isdigit()}:
+                        v = taifex.market_oi(crow, parse_date(d), code)
+                        if v:
+                            oi.setdefault(d.replace("/", "-"), {})[k] = v
+            out = []
+            for d, by in sorted(inst.items()):
+                if d not in oi or d > iso(D):
+                    continue
+                row = {"date": d}
+                for k in taifex._RETAIL:
+                    if k in by and k in oi[d]:
+                        v = taifex.retail_calc(by[k], oi[d][k])
+                        row.update({f"{k}_inst_net": v["inst_net_oi"], f"{k}_oi": v["market_oi"], f"{k}_retail_pct": v["retail_pct"]})
+                out.append(row)
+            if out:
+                store.upsert("retail_daily", out)
+                done.append(f"retail_daily 回補 {len(out)} 日")
+    if len(store.rows("vix_daily")) < VIX_MIN:
+        from .sources import Ctx
+        ctx = Ctx(http=http, cal={}, now=dt.datetime.combine(D, dt.time(18)), series=store)
+        vrows = taifex.vix_history(ctx, D, months=6)
+        if vrows:
+            have = {r["date"] for r in store.rows("vix_daily")}
+            store.upsert("vix_daily", [{"date": d, "close": c, "close_1min_avg": ""} for d, c in vrows if d not in have])
+            done.append(f"vix_daily 回補 {len(vrows)} 日")
+    return done
+
+
+def ensure(http, store, D: dt.date, today: dt.date) -> list:
+    """回補的入口：同一天只試一次，失敗只印日誌。"""
+    p = store.root / "logs" / "backfill.json"
+    try:
+        last = json.loads(p.read_text("utf-8")).get("tried")
+    except (OSError, ValueError):
+        last = None
+    short = (len(store.rows("fut_flow")) < FLOW_MIN or len(store.rows("retail_daily")) < RETAIL_MIN
+             or len(store.rows("vix_daily")) < VIX_MIN)
+    if not short or last == iso(today):
+        return []
+    try:
+        done = backfill(http, store, D)
+    except Exception as e:  # noqa: BLE001
+        done = []
+        print(f"[回補] 失敗：{type(e).__name__}", file=sys.stderr)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"tried": iso(today), "done": done}, ensure_ascii=False) + "\n", "utf-8")
+    for x in done:
+        print(f"[回補] {x}", file=sys.stderr)
+    return done
+
+
+# ---------------- 衍生值 ----------------
+def _px(lots, k):
+    lots, k = num(lots), num(k)
+    return k * 1000 / lots / TX_POINT if lots and k else None
+
+
+def _cost(rows):
+    """加權平均成本法：淨部位往同方向增加時，以當天外資的買進（淨買）或賣出（淨賣）成交均價併入成本；
+    部位減少時成本不變；反手時以當天均價重新起算。起點那天的部位以當天成交均價入帳。"""
+    first = rows[0]
+    pos = int(num(first["net_oi"]))
+    cost = _px(num(first["buy_lots"]) + num(first["sell_lots"]), num(first["buy_k"]) + num(first["sell_k"]))
+    if cost is None:
+        return None, None
+    for r in rows[1:]:
+        new = int(num(r["net_oi"]))
+        delta = new - pos
+        if delta == 0:
+            continue
+        px = _px(r["buy_lots"], r["buy_k"]) if delta > 0 else _px(r["sell_lots"], r["sell_k"])
+        if px is None:
+            pos = new
+            continue
+        if pos == 0 or (pos > 0) == (delta > 0):
+            cost = px if pos == 0 else (abs(pos) * cost + abs(delta) * px) / (abs(pos) + abs(delta))
+        elif abs(delta) > abs(pos):
+            cost = px
+        pos = new
+    return pos, cost
+
+
+def fi_cost(flow_rows: list, d: str, settle) -> dict | None:
+    """外資臺股期貨的估計持倉成本與浮動損益。兩個起點（最早一筆、一年前）都算，差距大就降低把握度。"""
+    rows = [r for r in flow_rows if r["date"] <= d]
+    if len(rows) < COST_MIN_ROWS or not rows or rows[-1]["date"] != d:
+        return None
+    pos, cost = _cost(rows)
+    if cost is None:
+        return None
+    later = [r for r in rows if r["date"] >= iso(parse_date(d) - dt.timedelta(days=365))]
+    _p2, cost2 = _cost(later) if len(later) >= COST_MIN_ROWS else (None, None)
+    gap = abs(cost - cost2) / cost * 100 if cost2 else None
+    out = {"method": "加權平均成本法：淨部位增加時以外資當天買進或賣出的成交均價入帳，減少時成本不變（只算臺股期貨）",
+           "start": rows[0]["date"], "net_oi": pos, "avg_cost": rnd(cost, 0),
+           "alt_start": later[0]["date"] if cost2 else None, "alt_cost": rnd(cost2, 0) if cost2 else None,
+           "gap_pct": rnd(gap, 2) if gap is not None else None,
+           "confidence": None if gap is None else ("高" if gap < 1 else "中" if gap < 3 else "低"),
+           "per100_bn": rnd(pos * TX_POINT * 100 / 1e8, 2), "settle": settle, "unreal_bn": None, "distance_pts": None}
+    if settle is not None:
+        out["unreal_bn"] = rnd((settle - cost) * pos * TX_POINT / 1e8, 2)
+        out["distance_pts"] = rnd(cost - settle, 0)    # 成本減結算價：空方部位時，正值＝指數還要漲這麼多點才回到成本
+    return out
+
+
+def vix_rank(vix_rows: list, d: str, rv20=None) -> dict | None:
+    """台指 VIX 在最近 250 個交易日的百分位（小於等於當日值的比例），以及對 20 日實際波動的倍數。
+    樣本不足 250 日時照樣輸出，window 寫「近 N 日」，報告要照實標示，不能寫成一年百分位。"""
+    vals = [(r["date"], float(r["close"])) for r in vix_rows if r["date"] <= d and r.get("close")]
+    if not vals or vals[-1][0] != d:
+        return None
+    win = [v for _d, v in vals[-VIX_WIN:]]
+    if len(win) < VIX_MIN_N:
+        return None
+    cur = win[-1]
+    return {"close": cur, "pct": rnd(sum(1 for v in win if v <= cur) / len(win) * 100, 1),
+            "window": "近一年" if len(win) >= VIX_WIN else f"近 {len(win)} 個交易日", "since": vals[-len(win)][0],
+            "lo": min(win), "hi": max(win), "median": rnd(sorted(win)[len(win) // 2], 2), "n": len(win),
+            "vs_rv20": rnd(cur / rv20, 2) if rv20 else None}

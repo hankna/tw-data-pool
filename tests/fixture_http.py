@@ -75,7 +75,7 @@ class FixtureHttp:
             return self._load("taifex_callsAndPutsDateDown_TXO_" + post["queryStartDate"].replace("/", "") + "_"
                               + post["queryEndDate"].replace("/", "") + ".csv")
         if "futDataDown" in url:
-            return self._load("taifex_futDataDown_TX_" + post["queryStartDate"].replace("/", "") + ".csv")
+            return self._load(f"taifex_futDataDown_{post.get('commodity_id', 'TX')}_" + post["queryStartDate"].replace("/", "") + ".csv")
         if "rate.bot.com.tw/xrt/flcsv/0/" in url:   # 臺灣銀行牌告匯率（樣本只含 USD 一列，遠期欄以 0 表示無報價）
             day = url.rsplit("/", 1)[1]
             self.last_headers = {"content-disposition": f"attachment; filename=ExchangeRate@{day.replace('-', '')}1600.csv"}
