@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-11-30T16:37:48+08:00",
- "snapshot_id": "82799251",
+ "generated_at": "2026-11-30T21:22:10+08:00",
+ "snapshot_id": "84db89f5",
  "calendar": {
   "tw_last": "2026-11-30",
   "tw_prev": "2026-11-27",
@@ -68,12 +68,18 @@
    "xcheck": "n/a"
   },
   "fut_flow": {
-   "status": "pending",
-   "asof": null
+   "status": "missing",
+   "asof": null,
+   "notes": [
+    "逾預計時間 4 小時仍未公布"
+   ]
   },
   "fut_retail": {
-   "status": "pending",
-   "asof": null
+   "status": "missing",
+   "asof": null,
+   "notes": [
+    "逾預計時間 4 小時仍未公布"
+   ]
   },
   "opt_inst": {
    "asof": "2026-11-30",
@@ -436,8 +442,16 @@
    }
   },
   "margin": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-11-30",
+   "status": "ok",
+   "src": "TWSE:MI_MARGN",
+   "v": {
+    "balance_bn": 4310.65,
+    "chg_bn": 8.93,
+    "short_balance": 188175,
+    "short_chg": 3385
+   },
+   "xcheck": "match"
   },
   "usd_twd": {
    "asof": "2026-11-30",
