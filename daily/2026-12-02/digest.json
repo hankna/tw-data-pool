@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-02T21:22:10+08:00",
- "snapshot_id": "8a8261c1",
+ "generated_at": "2026-12-03T00:45:40+08:00",
+ "snapshot_id": "b84f98d9",
  "calendar": {
   "tw_last": "2026-12-02",
   "tw_prev": "2026-12-01",
@@ -545,14 +545,14 @@
    }
   },
   "us_yield": {
-   "asof": "2026-11-30",
+   "asof": "2026-12-01",
    "status": "ok",
    "src": "FinMind:GovernmentBondsYield",
    "v": {
-    "y10": 4.93,
-    "y10_chg_bp": -1.0,
-    "y2": 4.74,
-    "y2_chg_bp": 5.0
+    "y10": 5.06,
+    "y10_chg_bp": 13.0,
+    "y2": 4.84,
+    "y2_chg_bp": 10.0
    }
   }
  },
@@ -608,6 +608,8 @@
   "bad": [],
   "clock_late": false,
   "token": "valid",
-  "notes": []
+  "notes": [
+   "修訂重抓略過（應於 12-02 05:12 執行，執行時目標日已換），前一交易日的修訂未檢查"
+  ]
  }
 }
