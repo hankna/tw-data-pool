@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-02T17:32:09+08:00",
- "snapshot_id": "d681c068",
+ "generated_at": "2026-12-02T19:53:08+08:00",
+ "snapshot_id": "5884e30e",
  "calendar": {
   "tw_last": "2026-12-02",
   "tw_prev": "2026-12-01",
@@ -68,12 +68,18 @@
    "xcheck": "n/a"
   },
   "fut_flow": {
-   "status": "pending",
-   "asof": null
+   "status": "missing",
+   "asof": null,
+   "notes": [
+    "逾預計時間 4 小時仍未公布"
+   ]
   },
   "fut_retail": {
-   "status": "pending",
-   "asof": null
+   "status": "missing",
+   "asof": null,
+   "notes": [
+    "逾預計時間 4 小時仍未公布"
+   ]
   },
   "opt_inst": {
    "asof": "2026-12-02",
