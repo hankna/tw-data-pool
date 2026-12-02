@@ -1,12 +1,12 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-03T01:13:39+08:00",
- "snapshot_id": "b84f98d9",
+ "generated_at": "2026-12-03T05:12:09+08:00",
+ "snapshot_id": "d60389e8",
  "calendar": {
   "tw_last": "2026-12-02",
   "tw_prev": "2026-12-01",
   "tw_next": "2026-12-03",
-  "us_last": "2026-12-01"
+  "us_last": "2026-12-02"
  },
  "items": {
   "taiex": {
@@ -20,9 +20,10 @@
     "close": 41252.01,
     "chg": -288.03,
     "chg_pct": -0.69,
-    "turnover_bn": 10198.75
+    "turnover_bn": 10224.53
    },
-   "xcheck": "match"
+   "xcheck": "match",
+   "rev": 1
   },
   "tpex": {
    "asof": "2026-12-02",
@@ -39,13 +40,14 @@
    "src": "TWSE:BFI82U",
    "v": {
     "foreign_bn": -2.67,
-    "trust_bn": 49.01,
+    "trust_bn": 49.14,
     "dealer_bn": -56.95,
     "dealer_self_bn": -32.13,
     "dealer_hedge_bn": -24.81,
-    "total_bn": -10.61
+    "total_bn": -10.48
    },
-   "xcheck": "match"
+   "xcheck": "match",
+   "rev": 1
   },
   "fut_inst": {
    "asof": "2026-12-02",
@@ -65,7 +67,8 @@
      "chg": -252
     }
    },
-   "xcheck": "n/a"
+   "xcheck": "n/a",
+   "rev": 0
   },
   "fut_flow": {
    "status": "missing",
@@ -188,7 +191,8 @@
      "put": 49074
     }
    },
-   "xcheck": "n/a"
+   "xcheck": "n/a",
+   "rev": 0
   },
   "pc_ratio": {
    "asof": "2026-12-02",
@@ -199,7 +203,8 @@
     "vol_pct": null,
     "put_oi": 49074,
     "call_oi": 85931
-   }
+   },
+   "rev": 0
   },
   "large_traders": {
    "asof": "2026-12-02",
@@ -230,7 +235,8 @@
     "close": 42.01,
     "close_1min_avg": 41.99,
     "chg": -0.45
-   }
+   },
+   "rev": 0
   },
   "opt_struct": {
    "asof": "2026-12-02",
@@ -455,7 +461,8 @@
     "short_balance": 202320,
     "short_chg": 11696
    },
-   "xcheck": "match"
+   "xcheck": "match",
+   "rev": 0
   },
   "usd_twd": {
    "asof": "2026-12-02",
@@ -469,90 +476,105 @@
    "label": "臺灣銀行牌告即期匯率"
   },
   "tx_night": {
-   "asof": "2026-12-02",
-   "status": "ok",
-   "src": "TAIFEX:futDataDown",
-   "v": {
-    "trading_date": "2026-12-02",
-    "session": "12/01 15:00～12/02 05:00",
-    "contract": "202612",
-    "open": 41538.0,
-    "high": 42281.0,
-    "low": 41373.0,
-    "close": 42279.0,
-    "chg": 743.0,
-    "chg_pct": 1.79,
-    "volume": 42233
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "trading_date": "2026-12-02",
+     "session": "12/01 15:00～12/02 05:00",
+     "contract": "202612",
+     "open": 41538.0,
+     "high": 42281.0,
+     "low": 41373.0,
+     "close": 42279.0,
+     "chg": 743.0,
+     "chg_pct": 1.79,
+     "volume": 42233
+    },
+    "src": "TAIFEX:futDataDown"
    }
   },
   "us_index": {
-   "asof": "2026-12-01",
-   "status": "ok",
-   "src": "FinMind:USStockPrice",
-   "v": {
-    "^GSPC": {
-     "close": 7404.2,
-     "chg_pct": 0.81
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-01",
+    "v": {
+     "^GSPC": {
+      "close": 7404.2,
+      "chg_pct": 0.81
+     },
+     "^IXIC": {
+      "close": 24800.05,
+      "chg_pct": 1.31
+     },
+     "^DJI": {
+      "close": 50935.33,
+      "chg_pct": 0.22
+     },
+     "^SOX": {
+      "close": 9883.19,
+      "chg_pct": 4.71
+     }
     },
-    "^IXIC": {
-     "close": 24800.05,
-     "chg_pct": 1.31
-    },
-    "^DJI": {
-     "close": 50935.33,
-     "chg_pct": 0.22
-    },
-    "^SOX": {
-     "close": 9883.19,
-     "chg_pct": 4.71
-    }
+    "src": "FinMind:USStockPrice"
    }
   },
   "us_stock": {
-   "asof": "2026-12-01",
-   "status": "ok",
-   "src": "FinMind:USStockPrice",
-   "v": {
-    "NVDA": {
-     "close": 156.67,
-     "chg_pct": 2.7
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-01",
+    "v": {
+     "NVDA": {
+      "close": 156.67,
+      "chg_pct": 2.7
+     },
+     "TSM": {
+      "close": 378.32,
+      "chg_pct": 3.54
+     },
+     "AMD": {
+      "close": 463.7,
+      "chg_pct": 8.4
+     },
+     "AVGO": {
+      "close": 341.86,
+      "chg_pct": 5.41
+     },
+     "MU": {
+      "close": 731.58,
+      "chg_pct": 5.96
+     }
     },
-    "TSM": {
-     "close": 378.32,
-     "chg_pct": 3.54
-    },
-    "AMD": {
-     "close": 463.7,
-     "chg_pct": 8.4
-    },
-    "AVGO": {
-     "close": 341.86,
-     "chg_pct": 5.41
-    },
-    "MU": {
-     "close": 731.58,
-     "chg_pct": 5.96
-    }
+    "src": "FinMind:USStockPrice"
    }
   },
   "us_vix": {
-   "asof": "2026-12-01",
-   "status": "ok",
-   "src": "FinMind:USStockPrice",
-   "v": {
-    "close": 19.26,
-    "chg": -2.7
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-01",
+    "v": {
+     "close": 19.26,
+     "chg": -2.7
+    },
+    "src": "FinMind:USStockPrice"
    }
   },
   "us_yield": {
-   "asof": "2026-12-01",
-   "status": "ok",
-   "src": "FinMind:GovernmentBondsYield",
-   "v": {
-    "y10": 5.06,
-    "y10_chg_bp": 13.0,
-    "y2": 4.84,
-    "y2_chg_bp": 10.0
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-01",
+    "v": {
+     "y10": 5.06,
+     "y10_chg_bp": 13.0,
+     "y2": 4.84,
+     "y2_chg_bp": 10.0
+    },
+    "src": "FinMind:GovernmentBondsYield"
    }
   }
  },
@@ -608,6 +630,9 @@
   "bad": [],
   "clock_late": false,
   "token": "valid",
-  "notes": []
+  "notes": [
+   "taiex 修訂（rev 1）",
+   "inst_spot 修訂（rev 1）"
+  ]
  }
 }
