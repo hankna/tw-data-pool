@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-02T14:12:14+08:00",
- "snapshot_id": "2baf5cfd",
+ "generated_at": "2026-12-02T14:39:09+08:00",
+ "snapshot_id": "d12ce651",
  "calendar": {
   "tw_last": "2026-12-02",
   "tw_prev": "2026-12-01",
@@ -17,8 +17,13 @@
    ]
   },
   "tpex": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-02",
+   "status": "ok",
+   "src": "FinMind:TaiwanStockPrice",
+   "v": {
+    "close": 310.92,
+    "chg_pct": 0.0
+   }
   },
   "inst_spot": {
    "status": "pending",
