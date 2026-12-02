@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-02T06:02:10+08:00",
- "snapshot_id": "c8200242",
+ "generated_at": "2026-12-02T08:53:53+08:00",
+ "snapshot_id": "989f4281",
  "calendar": {
   "tw_last": "2026-12-01",
   "tw_prev": "2026-11-30",
@@ -71,18 +71,37 @@
    "rev": 0
   },
   "fut_flow": {
-   "status": "missing",
-   "asof": null,
-   "notes": [
-    "逾預計時間 4 小時仍未公布"
-   ]
+   "asof": "2026-12-01",
+   "status": "ok",
+   "src": "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate",
+   "v": {
+    "buy_lots": 61910,
+    "buy_k": 514085504,
+    "sell_lots": 62478,
+    "sell_k": 518533421,
+    "net_oi": -110584
+   }
   },
   "fut_retail": {
-   "status": "missing",
-   "asof": null,
-   "notes": [
-    "逾預計時間 4 小時仍未公布"
-   ]
+   "asof": "2026-12-01",
+   "status": "ok",
+   "src": "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate+futDataDown",
+   "v": {
+    "mtx": {
+     "inst_net_oi": 4655,
+     "market_oi": 33952,
+     "retail_net": -4655,
+     "retail_pct": -13.71,
+     "chg_pct": 2.07
+    },
+    "tmf": {
+     "inst_net_oi": -19883,
+     "market_oi": 74514,
+     "retail_net": 19883,
+     "retail_pct": 26.68,
+     "chg_pct": 2.15
+    }
+   }
   },
   "opt_inst": {
    "asof": "2026-12-01",
@@ -489,16 +508,63 @@
    }
   },
   "us_index": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-01",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "^GSPC": {
+     "close": 7404.2,
+     "chg_pct": 0.81
+    },
+    "^IXIC": {
+     "close": 24800.05,
+     "chg_pct": 1.31
+    },
+    "^DJI": {
+     "close": 50935.33,
+     "chg_pct": 0.22
+    },
+    "^SOX": {
+     "close": 9883.19,
+     "chg_pct": 4.71
+    }
+   }
   },
   "us_stock": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-01",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "NVDA": {
+     "close": 156.67,
+     "chg_pct": 2.7
+    },
+    "TSM": {
+     "close": 378.32,
+     "chg_pct": 3.54
+    },
+    "AMD": {
+     "close": 463.7,
+     "chg_pct": 8.4
+    },
+    "AVGO": {
+     "close": 341.86,
+     "chg_pct": 5.41
+    },
+    "MU": {
+     "close": 731.58,
+     "chg_pct": 5.96
+    }
+   }
   },
   "us_vix": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-01",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "close": 19.26,
+    "chg": -2.7
+   }
   },
   "us_yield": {
    "status": "pending",
@@ -539,7 +605,20 @@
     41540.04
    ]
   ],
-  "fi_cost": null,
+  "fi_cost": {
+   "method": "加權平均成本法：淨部位增加時以外資當天買進或賣出的成交均價入帳，減少時成本不變（只算臺股期貨）",
+   "start": "2024-11-27",
+   "net_oi": -110584,
+   "avg_cost": 43691.0,
+   "alt_start": "2025-12-01",
+   "alt_cost": 43692.0,
+   "gap_pct": 0.0,
+   "confidence": "高",
+   "per100_bn": -22.12,
+   "settle": 41536.0,
+   "unreal_bn": 476.55,
+   "distance_pts": 2155.0
+  },
   "vix_rank": {
    "close": 42.46,
    "pct": 85.4,
