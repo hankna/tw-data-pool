@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-03T06:02:08+08:00",
- "snapshot_id": "e8ae5998",
+ "generated_at": "2026-12-03T07:54:42+08:00",
+ "snapshot_id": "77fe4f33",
  "calendar": {
   "tw_last": "2026-12-02",
   "tw_prev": "2026-12-01",
@@ -493,16 +493,63 @@
    }
   },
   "us_index": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-02",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "^GSPC": {
+     "close": 7401.26,
+     "chg_pct": -0.04
+    },
+    "^IXIC": {
+     "close": 24689.01,
+     "chg_pct": -0.45
+    },
+    "^DJI": {
+     "close": 51257.32,
+     "chg_pct": 0.63
+    },
+    "^SOX": {
+     "close": 9626.8,
+     "chg_pct": -2.59
+    }
+   }
   },
   "us_stock": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-02",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "NVDA": {
+     "close": 151.72,
+     "chg_pct": -3.16
+    },
+    "TSM": {
+     "close": 370.61,
+     "chg_pct": -2.04
+    },
+    "AMD": {
+     "close": 457.75,
+     "chg_pct": -1.28
+    },
+    "AVGO": {
+     "close": 340.36,
+     "chg_pct": -0.44
+    },
+    "MU": {
+     "close": 719.51,
+     "chg_pct": -1.65
+    }
+   }
   },
   "us_vix": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-02",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "close": 18.38,
+    "chg": -0.88
+   }
   },
   "us_yield": {
    "status": "pending",
