@@ -9,7 +9,7 @@ import datetime as dt
 import sys
 import time
 from pathlib import Path
-from . import calendar as cal_mod, digest as dg, history
+from . import calendar as cal_mod, digest as dg, history, idx_weights
 from .derive import derive
 from .optstruct import series_row as _opt_row
 from .http import Http
@@ -151,6 +151,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
         history.ensure(http, store, parse_date(cal["tw_last"]), now.date())
     if items.get("taiex", {}).get("status") in DONE:
         history.ensure_taiex_long(http, store, parse_date(cal["tw_last"]), sleep=getattr(http, "pause", 1.0))
+    idx_weights.ensure(http, store, now.date())
     txd = items.get("tx_day", {})
     settle = txd.get("v", {}).get("settle") if txd.get("status") in DONE and txd.get("asof") == cal["tw_last"] else None
     derived["fi_cost"] = history.fi_cost(store.rows("fut_flow"), cal["tw_last"], settle)
