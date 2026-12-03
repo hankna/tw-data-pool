@@ -159,4 +159,6 @@ date,item,first_ok_at,src
 2026-12-02,us_vix,2026-12-03T07:54:42+08:00,FinMind:USStockPrice
 2026-12-02,usd_twd,2026-12-02T17:32:09+08:00,FinMind:TaiwanExchangeRate
 2026-12-02,vix,2026-12-02T16:17:08+08:00,TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt
+2026-12-03,taiex,2026-12-03T15:13:14+08:00,FinMind:TaiwanStockPrice
+2026-12-03,tpex,2026-12-03T15:13:14+08:00,FinMind:TaiwanStockPrice
 2026-12-03,tx_night,2026-12-03T06:02:08+08:00,TAIFEX:futDataDown
