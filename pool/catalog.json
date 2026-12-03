@@ -118,7 +118,7 @@
     "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate+futDataDown(MTX,TMF)"
    ],
    "fields": {
-    "mtx|tmf": {
+    "tx|mtx|tmf": {
      "inst_net_oi": "口，三大法人淨未平倉合計",
      "market_oi": "口，全市場未平倉（一般時段、單式契約合計）",
      "retail_net": "口，散戶淨部位＝−inst_net_oi",
@@ -126,7 +126,7 @@
      "chg_pct": "百分點，對前一交易日"
     }
    },
-   "note": "小台＝小型臺指期貨（MTX），微台＝微型臺指期貨（TMF）。常見的反向指標：散戶愈偏多，指數愈容易往讓散戶難受的方向走。三大法人淨未平倉在 OpenAPI 尚未換日時改用官網下載 futContractsDateDown。"
+   "note": "大台＝臺股期貨（TX，2026-12-03 新增，對應 KGI、華南期貨等券商「盤後籌碼快訊」的大台散戶多空比）、小台＝小型臺指期貨（MTX），微台＝微型臺指期貨（TMF）。常見的反向指標：散戶愈偏多，指數愈容易往讓散戶難受的方向走。三大法人淨未平倉在 OpenAPI 尚未換日時改用官網下載 futContractsDateDown。"
   },
   "opt_inst": {
    "group": "tw_close",

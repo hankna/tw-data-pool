@@ -33,7 +33,7 @@ def test_retail_ratio_is_minus_institutional_net_over_market_oi():
 
 
 def test_market_oi_sums_single_contracts_of_the_regular_session():
-    for code, want in (("MTX", 31483), ("TMF", 89064)):
+    for code, want in (("TX", 129679), ("MTX", 31483), ("TMF", 89064)):
         rows = list(csv.reader(io.StringIO((FIX / f"taifex_futDataDown_{code}_20261120.csv").read_bytes().decode("big5", "ignore"))))
         assert taifex.market_oi(rows, dt.date(2026, 11, 20), code) == want
         assert taifex.market_oi(rows, dt.date(2026, 11, 21), code) is None
@@ -47,9 +47,12 @@ def test_items_flow_into_digest_and_series():
                                              "sell_k": 879148033, "net_oi": -97863}
     assert f["v"]["net_oi"] == out["items"]["fut_inst"]["v"]["foreign"]["net_oi"]
     assert r["status"] == "ok" and r["v"]["mtx"]["retail_pct"] == -1.79 and r["v"]["tmf"]["retail_pct"] == 52.99
+    assert r["v"]["tx"]["retail_pct"] == 7.7            # 大台（TX）：外資＋投信＋自營淨未平倉 −9982 ÷ 全市場 129679
     st = Store(d)
     assert st.rows("fut_flow")[-1]["net_oi"] == "-97863"
-    assert st.rows("retail_daily")[-1] == {"date": "2026-11-20", "mtx_inst_net": "565", "mtx_oi": "31483", "mtx_retail_pct": "-1.79",
+    assert st.rows("retail_daily")[-1] == {"date": "2026-11-20",
+                                           "tx_inst_net": "-9982", "tx_oi": "129679", "tx_retail_pct": "7.7",
+                                           "mtx_inst_net": "565", "mtx_oi": "31483", "mtx_retail_pct": "-1.79",
                                            "tmf_inst_net": "-47192", "tmf_oi": "89064", "tmf_retail_pct": "52.99"}
     # 序列太短、回補又抓不到（樣本沒有歷史）時，衍生值留空，不影響其他項目
     assert out["derived"]["fi_cost"] is None and out["derived"]["vix_rank"] is None

@@ -59,7 +59,7 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str):
         store.upsert("fut_flow", [{"date": e["asof"], **e["v"]}])
     if (e := g("fut_retail")):
         v = e["v"]
-        store.upsert("retail_daily", [{"date": e["asof"], **{f"{k}_{f}": v[k][src] for k in ("mtx", "tmf")
+        store.upsert("retail_daily", [{"date": e["asof"], **{f"{k}_{f}": v[k][src] for k in ("tx", "mtx", "tmf")
                                        for f, src in (("inst_net", "inst_net_oi"), ("oi", "market_oi"), ("retail_pct", "retail_pct"))}}])
     if (e := g("margin")):
         v = e["v"]

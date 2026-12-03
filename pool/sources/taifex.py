@@ -106,7 +106,7 @@ def _prev_fut(ctx):
 
 
 # ---- 外資臺股期貨的當日成交（估計外資期貨成本用）與小台、微台散戶多空比 ----
-_RETAIL = {"mtx": ("小型臺指期貨", "MTX"), "tmf": ("微型臺指期貨", "TMF")}
+_RETAIL = {"tx": ("臺股期貨", "TX"), "mtx": ("小型臺指期貨", "MTX"), "tmf": ("微型臺指期貨", "TMF")}
 
 
 def flow_row(r) -> dict:
@@ -146,7 +146,8 @@ def retail_calc(inst_net: int, oi: int) -> dict:
 
 
 def fut_retail(ctx):
-    """小台（MTX）與微台（TMF）散戶多空比：三大法人淨未平倉取 OpenAPI，全市場未平倉取 futDataDown。"""
+    """大台（TX）、小台（MTX）與微台（TMF）散戶多空比：三大法人淨未平倉取 OpenAPI，全市場未平倉取 futDataDown。
+    2026-12-03 新增大台：和小台、微台同一套算法，臺股期貨（TX）的三大法人淨未平倉已在 fut_inst 用過同一份 rows。"""
     D = ctx.d("tw_last")
     rows, src = _fut_rows(ctx, D)
     prev = {}

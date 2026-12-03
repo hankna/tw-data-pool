@@ -90,7 +90,7 @@ GitHub Actions（每天 9 次，見第 5 節）
 | vix | 期交所月檔 | FinMind（需金鑰） | Big5、Tab 分隔 |
 | opt_struct 選擇權籌碼與波動結構 | 期交所 optDataDown（當日與前一交易日）＋callsAndPutsDateDown＋VIX 月檔 | 無 | 2026-11-26 新增，定義見 `docs/OPT_STRUCT.md`；非關鍵項目，只給盤後事實 |
 | fut_flow 外資臺股期貨當日成交 | 期交所 OpenAPI（和 fut_inst 同一份） | 官網下載 futContractsDateDown（同一份資料；fut_retail 的法人淨未平倉也一樣） | 2026-11-29 新增。契約金額（千元）×1000÷口數÷200＝外資當天買進或賣出成交均價，供 derived.fi_cost 估計外資期貨成本 |
-| fut_retail 小台、微台散戶多空比 | 期交所 OpenAPI（三大法人淨未平倉）＋futDataDown MTX、TMF（全市場未平倉） | 無 | 2026-11-29 新增。散戶多空比＝−三大法人淨未平倉÷全市場未平倉；全市場只加一般時段、單式契約（不含「/」價差列） |
+| fut_retail 大台、小台、微台散戶多空比 | 期交所 OpenAPI（三大法人淨未平倉）＋futDataDown TX、MTX、TMF（全市場未平倉） | 無 | 2026-11-29 新增小台、微台；2026-12-03 新增大台（臺股期貨 TX，和既有 fut_inst 同一份三大法人未平倉）。散戶多空比＝−三大法人淨未平倉÷全市場未平倉；全市場只加一般時段、單式契約（不含「/」價差列） |
 | margin | 證交所 MI_MARGN | FinMind | 單位仟元與元 |
 | usd_twd | 臺灣銀行牌告匯率 CSV（rate.bot.com.tw/xrt/flcsv/0/日期） | FinMind | 這是臺銀牌告，不是台北外匯經紀收盤價；臺銀一天掛牌多次，當日牌價 16:30 後才收錄（讀穿、強制重抓同樣適用）；回應檔名（ExchangeRate@YYYYMMDDHHMM.csv）缺少或資料日與請求日不符就拒收改走 FinMind；11/20、11/24、11/25 兩來源相同 |
 | us_yield | 美國財政部每日公債面額殖利率曲線（年度 CSV） | FinMind | 財政部台灣 05:00 前公布前一日數字（2026-12-03 實測 04:56）；FinMind 晚一到兩天。財政部是固定期限殖利率（CMT），和報價網站的指標券殖利率通常差幾個基點，漲跌 bp 用同一來源的前一筆算。財政部 2026-11 底改過網址，再改時自動退回 FinMind |
@@ -117,7 +117,7 @@ series/taiex_daily.csv                  date,open,high,low,close,turnover_bn
 series/inst_daily.csv                   date,foreign_bn,trust_bn,dealer_bn,total_bn
 series/fut_oi.csv                       date,foreign_net_oi,trust_net_oi,dealer_net_oi
 series/fut_flow.csv                     date,buy_lots,buy_k,sell_lots,sell_k,net_oi（外資臺股期貨；首次自動回補約兩年）
-series/retail_daily.csv                 date,mtx_inst_net,mtx_oi,mtx_retail_pct,tmf_inst_net,tmf_oi,tmf_retail_pct（首次自動回補約一年）
+series/retail_daily.csv                 date,tx_inst_net,tx_oi,tx_retail_pct,mtx_inst_net,mtx_oi,mtx_retail_pct,tmf_inst_net,tmf_oi,tmf_retail_pct（首次自動回補約一年；tx 為 2026-12-03 新增）
 series/opt_pc.csv                       date,pc_oi_pct,pc_vol_pct,put_oi,call_oi
 series/vix_daily.csv                    date,close,close_1min_avg
 series/margin_daily.csv                 date,balance_bn,short_balance
