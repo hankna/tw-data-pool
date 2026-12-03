@@ -1,0 +1,654 @@
+{
+ "schema": "tw-data-pool/2",
+ "generated_at": "2026-12-03T14:12:11+08:00",
+ "snapshot_id": "a64d1a79",
+ "calendar": {
+  "tw_last": "2026-12-03",
+  "tw_prev": "2026-12-02",
+  "tw_next": "2026-12-04",
+  "us_last": "2026-12-02"
+ },
+ "items": {
+  "taiex": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "open": 42262.38,
+     "high": 42655.36,
+     "low": 40884.15,
+     "close": 41252.01,
+     "chg": -288.03,
+     "chg_pct": -0.69,
+     "turnover_bn": 10224.53
+    },
+    "src": "FinMind:TaiwanStockPrice"
+   }
+  },
+  "tpex": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "close": 310.92,
+     "chg_pct": 0.0
+    },
+    "src": "FinMind:TaiwanStockPrice"
+   }
+  },
+  "inst_spot": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "foreign_bn": -2.67,
+     "trust_bn": 49.14,
+     "dealer_bn": -56.95,
+     "dealer_self_bn": -32.13,
+     "dealer_hedge_bn": -24.81,
+     "total_bn": -10.48
+    },
+    "src": "TWSE:BFI82U"
+   }
+  },
+  "fut_inst": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "foreign": {
+      "net_oi": -108075,
+      "chg": 2509
+     },
+     "trust": {
+      "net_oi": 104449,
+      "chg": -1862
+     },
+     "dealer": {
+      "net_oi": -4141,
+      "chg": -252
+     }
+    },
+    "src": "FinMind:TaiwanFuturesInstitutionalInvestors"
+   }
+  },
+  "fut_flow": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "buy_lots": 68234,
+     "buy_k": 569206017,
+     "sell_lots": 65731,
+     "sell_k": 548561402,
+     "net_oi": -108075
+    },
+    "src": "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate"
+   }
+  },
+  "fut_retail": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "mtx": {
+      "inst_net_oi": 7229,
+      "market_oi": 35581,
+      "retail_net": -7229,
+      "retail_pct": -20.32,
+      "chg_pct": -6.61
+     },
+     "tmf": {
+      "inst_net_oi": -23313,
+      "market_oi": 75296,
+      "retail_net": 23313,
+      "retail_pct": 30.96,
+      "chg_pct": 4.28
+     }
+    },
+    "src": "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate+futDataDown"
+   }
+  },
+  "opt_inst": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "foreign": {
+      "call_net_oi": 12789,
+      "call_net_oi_amt_k": 934500,
+      "put_net_oi": 1400,
+      "put_net_oi_amt_k": 55915
+     }
+    },
+    "src": "FinMind:TaiwanOptionInstitutionalInvestors"
+   }
+  },
+  "tx_day": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "contract": "202612",
+     "open": 42200.0,
+     "high": 42541.0,
+     "low": 41004.0,
+     "close": 41159.0,
+     "settle": 41117.0,
+     "chg": -377.0,
+     "volume": 67213,
+     "oi": 128883,
+     "basis": -93.01
+    },
+    "src": "TAIFEX:futDataDown"
+   }
+  },
+  "txo_oi": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "expiring_today": [
+      "202612W1"
+     ],
+     "monthly": "202612",
+     "weekly": "202612F1",
+     "top": {
+      "202612": {
+       "call": [
+        [
+         50000,
+         2515
+        ],
+        [
+         57400,
+         1840
+        ],
+        [
+         49000,
+         1678
+        ]
+       ],
+       "put": [
+        [
+         25200,
+         3610
+        ],
+        [
+         49800,
+         3399
+        ],
+        [
+         30000,
+         1590
+        ]
+       ]
+      },
+      "202612F1": {
+       "call": [
+        [
+         40700,
+         3632
+        ],
+        [
+         38800,
+         3602
+        ],
+        [
+         38700,
+         3600
+        ]
+       ],
+       "put": [
+        [
+         40000,
+         764
+        ],
+        [
+         32400,
+         678
+        ],
+        [
+         35000,
+         569
+        ]
+       ]
+      }
+     },
+     "oi_sum_excl_expiring": {
+      "call": 85931,
+      "put": 49074
+     }
+    },
+    "src": "FinMind:TaiwanOptionDaily"
+   }
+  },
+  "pc_ratio": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "oi_pct": 57.11,
+     "vol_pct": null,
+     "put_oi": 49074,
+     "call_oi": 85931
+    },
+    "src": "derived:txo_oi（排除當日到期）"
+   }
+  },
+  "large_traders": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "scope": "TX+MTX/4 全部月份",
+     "all": {
+      "top5_buy": 99042,
+      "top5_sell": 63808,
+      "top10_buy": 110614,
+      "top10_sell": 95245
+     },
+     "specific": {
+      "top5_buy": 99042,
+      "top5_sell": 63808,
+      "top10_buy": 108049,
+      "top10_sell": 95245
+     },
+     "market_oi": 138936
+    },
+    "src": "TAIFEX:largeTraderFutDown（CSV 備援，OpenAPI 尚未更新到目標日）"
+   }
+  },
+  "vix": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "close": 42.01,
+     "close_1min_avg": 41.99,
+     "chg": -0.45
+    },
+    "src": "TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt"
+   }
+  },
+  "opt_struct": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "spec": "opt_struct/1",
+     "flow": {
+      "dealer": {
+       "call": {
+        "trade_net": -10050,
+        "oi_long": 30126,
+        "oi_short": 23895,
+        "oi_net": 6231,
+        "oi_net_chg": -7259
+       },
+       "put": {
+        "trade_net": -11777,
+        "oi_long": 16230,
+        "oi_short": 19736,
+        "oi_net": -3506,
+        "oi_net_chg": 6419
+       }
+      },
+      "trust": {
+       "call": {
+        "trade_net": -15600,
+        "oi_long": 13,
+        "oi_short": 23844,
+        "oi_net": -23831,
+        "oi_net_chg": 2160
+       },
+       "put": {
+        "trade_net": 0,
+        "oi_long": 160,
+        "oi_short": 0,
+        "oi_net": 160,
+        "oi_net_chg": -160
+       }
+      },
+      "foreign": {
+       "call": {
+        "trade_net": 6206,
+        "oi_long": 32135,
+        "oi_short": 19346,
+        "oi_net": 12789,
+        "oi_net_chg": -1097
+       },
+       "put": {
+        "trade_net": 136,
+        "oi_long": 13683,
+        "oi_short": 12283,
+        "oi_net": 1400,
+        "oi_net_chg": 197
+       }
+      },
+      "others": {
+       "call": {
+        "trade_net": 19444,
+        "oi_net": 4811,
+        "oi_net_chg": 6196
+       },
+       "put": {
+        "trade_net": 11641,
+        "oi_net": 1946,
+        "oi_net_chg": -6456
+       }
+      },
+      "dealer_opt_net": 2725
+     },
+     "oi": {
+      "call_oi": 85931,
+      "put_oi": 49074,
+      "call_chg": 27791,
+      "put_chg": 10798,
+      "expiring_today": [
+       "202612W1"
+      ],
+      "added": {
+       "202612F1": {
+        "call": [
+         [
+          40700,
+          3612,
+          3632
+         ],
+         [
+          40800,
+          2993,
+          3012
+         ],
+         [
+          45700,
+          1791,
+          1791
+         ]
+        ],
+        "put": [
+         [
+          40000,
+          562,
+          764
+         ],
+         [
+          32400,
+          493,
+          678
+         ],
+         [
+          40500,
+          390,
+          404
+         ]
+        ]
+       },
+       "202612": {
+        "call": [
+         [
+          45000,
+          199,
+          1227
+         ],
+         [
+          46000,
+          128,
+          1461
+         ],
+         [
+          41200,
+          97,
+          163
+         ]
+        ],
+        "put": [
+         [
+          25200,
+          411,
+          3610
+         ],
+         [
+          36000,
+          309,
+          803
+         ],
+         [
+          41000,
+          154,
+          645
+         ]
+        ]
+       }
+      },
+      "pc_ref": "FinMind 逐履約價合計",
+      "pc_match": true
+     },
+     "vol": {
+      "front": {
+       "contract": "202612F1",
+       "exp": "2026-12-04",
+       "td": 2,
+       "F": 41030.0,
+       "f_range_bp": 4.9,
+       "atm_strike": 41050,
+       "iv_atm": 48.68
+      },
+      "month": {
+       "contract": "202612",
+       "exp": "2026-12-16",
+       "td": 10,
+       "F": 41150.0,
+       "f_range_bp": 4.9,
+       "atm_strike": 41150,
+       "iv_atm": 41.07
+      },
+      "next": {
+       "contract": "202701",
+       "exp": "2027-01-20",
+       "td": 33,
+       "F": 41240.0,
+       "f_range_bp": 2.4,
+       "atm_strike": 41200,
+       "iv_atm": 36.71
+      },
+      "front_minus_month": 7.61,
+      "month_minus_next": 4.36,
+      "rr25": {
+       "contract": "202612",
+       "put25": 46.02,
+       "call25": 38.23,
+       "rr": 7.79
+      },
+      "vix": 42.01,
+      "rv20": 65.21,
+      "vix_check": {
+       "iv30": 37.86,
+       "diff_pct": 10.96,
+       "suspect": false
+      },
+      "vrp": -23.2,
+      "iv_resid": {
+       "n": 58,
+       "dropped": 2,
+       "beta": -2.577,
+       "ret_pct": -0.69,
+       "vix_chg_pct": -1.07,
+       "expected_pct": 1.97,
+       "resid_pct": -3.04,
+       "resid_pts": -1.3,
+       "z": -0.57,
+       "unreliable": null
+      }
+     }
+    },
+    "src": "TAIFEX:optDataDown+callsAndPutsDateDown"
+   }
+  },
+  "margin": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "balance_bn": 4341.8,
+     "chg_bn": 1.27,
+     "short_balance": 202320,
+     "short_chg": 11696
+    },
+    "src": "TWSE:MI_MARGN"
+   }
+  },
+  "usd_twd": {
+   "status": "pending",
+   "asof": null,
+   "prev": {
+    "asof": "2026-12-02",
+    "v": {
+     "spot_buy": 32.97,
+     "spot_sell": 33.07,
+     "mid": 33.02
+    },
+    "src": "FinMind:TaiwanExchangeRate"
+   }
+  },
+  "tx_night": {
+   "asof": "2026-12-03",
+   "status": "ok",
+   "src": "TAIFEX:futDataDown",
+   "v": {
+    "trading_date": "2026-12-03",
+    "session": "12/02 15:00～12/03 05:00",
+    "contract": "202612",
+    "open": 41128.0,
+    "high": 41564.0,
+    "low": 40828.0,
+    "close": 41394.0,
+    "chg": 277.0,
+    "chg_pct": 0.67,
+    "volume": 35773
+   }
+  },
+  "us_index": {
+   "asof": "2026-12-02",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "^GSPC": {
+     "close": 7401.26,
+     "chg_pct": -0.04
+    },
+    "^IXIC": {
+     "close": 24689.01,
+     "chg_pct": -0.45
+    },
+    "^DJI": {
+     "close": 51257.32,
+     "chg_pct": 0.63
+    },
+    "^SOX": {
+     "close": 9626.8,
+     "chg_pct": -2.59
+    }
+   }
+  },
+  "us_stock": {
+   "asof": "2026-12-02",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "NVDA": {
+     "close": 151.72,
+     "chg_pct": -3.16
+    },
+    "TSM": {
+     "close": 370.61,
+     "chg_pct": -2.04
+    },
+    "AMD": {
+     "close": 457.75,
+     "chg_pct": -1.28
+    },
+    "AVGO": {
+     "close": 340.36,
+     "chg_pct": -0.44
+    },
+    "MU": {
+     "close": 719.51,
+     "chg_pct": -1.65
+    }
+   }
+  },
+  "us_vix": {
+   "asof": "2026-12-02",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "close": 18.38,
+    "chg": -0.88
+   }
+  },
+  "us_yield": {
+   "status": "pending",
+   "asof": null
+  }
+ },
+ "derived": {
+  "rv20_annual_pct": null,
+  "sigma1_rv_pts": null,
+  "sigma1_vix_pts": null,
+  "closes_7": [
+   [
+    "2026-11-24",
+    40122.35
+   ],
+   [
+    "2026-11-25",
+    38195.43
+   ],
+   [
+    "2026-11-26",
+    39151.81
+   ],
+   [
+    "2026-11-27",
+    39308.08
+   ],
+   [
+    "2026-11-30",
+    41119.55
+   ],
+   [
+    "2026-12-01",
+    41540.04
+   ],
+   [
+    "2026-12-02",
+    41252.01
+   ]
+  ],
+  "fi_cost": null,
+  "vix_rank": null
+ },
+ "health": {
+  "alert": false,
+  "bad": [],
+  "clock_late": false,
+  "token": "valid",
+  "notes": []
+ }
+}
