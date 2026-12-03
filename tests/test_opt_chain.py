@@ -45,3 +45,17 @@ def test_out_of_band_oi_kept_in_oi_full():
     s = O.chain_block(_rows("202612", dt.date(2026, 12, 16), far_oi=far), dt.date(2026, 12, 15))["anchor"]
     assert 14000 not in {r[0] for r in s["rows"]}
     assert [14000, 99999, 10] in s["oi_full"]
+
+
+def test_dialog_profile_reads_new_items(tmp_path):
+    import json
+    from tests.test_more import pool_read
+    d = tempfile.mkdtemp()
+    runmod.run(FixtureHttp(), Store(d), cal.parse_now("2026-11-20T18:00:00"), trigger="t")
+    f = str(tmp_path / "pool.json")
+    code = pool_read.main(["--profile", "dialog", "--date", "2026-11-20", "--out", f, "--data-dir", d,
+                           "--now", "2026-11-20T19:07:00"], http=FixtureHttp())
+    r = json.loads(open(f, encoding="utf-8").read())
+    assert code in (0, 1)
+    assert r["items"]["sector_idx"]["status"] == "ok" and r["items"]["sector_idx"]["via"] in ("pool", "direct")
+    assert r["items"]["opt_struct"]["v"]["chain"]["anchor"]["contract"] == "202612"

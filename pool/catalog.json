@@ -463,6 +463,30 @@
    "allow_prev": [
     "margin"
    ]
+  },
+  "dialog": {
+   "report": "每日盤勢對話 19:07",
+   "tw": "today",
+   "night": "none",
+   "need": [
+    "taiex",
+    "sector_idx",
+    "inst_spot",
+    "fut_inst",
+    "fut_flow",
+    "fut_retail",
+    "opt_inst",
+    "tx_day",
+    "txo_oi",
+    "pc_ratio",
+    "large_traders",
+    "vix",
+    "opt_struct",
+    "margin"
+   ],
+   "allow_prev": [
+    "margin"
+   ]
   }
  },
  "ticks": {
