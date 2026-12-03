@@ -105,4 +105,21 @@ def sector_idx(ctx):
     miss = [n for n, k in SECTOR_ROWS.items() if k not in got]
     if miss:
         raise SourceError("MI_INDEX 找不到指數列：" + "、".join(miss))
+    t = _tsmc(ctx, D)         # 台積電收盤與漲跌：補充項，取不到只是少這一欄，不讓整個項目失敗
+    if t:
+        got["tsmc"] = t
     return got, D
+
+
+def _tsmc(ctx, D):
+    try:
+        j = _get(ctx, "afterTrading/STOCK_DAY", {"date": ymd(D), "stockNo": "2330", "response": "json"})
+    except (SourceError, NotYet):
+        return None
+    roc = f"{D.year - 1911}/{D.month:02d}/{D.day:02d}"
+    for r in j.get("data", []):
+        if r and r[0] == roc and len(r) > 7:
+            close, chg = num(r[6]), num(str(r[7]).replace("+", "").replace(" ", ""))
+            if close and chg is not None and close - chg > 0:
+                return {"close": close, "chg": chg, "chg_pct": rnd(chg / (close - chg) * 100)}
+    return None

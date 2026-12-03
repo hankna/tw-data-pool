@@ -31,3 +31,21 @@ def test_sector_series_written():
     rows = st.rows("sector_daily")
     assert len(rows) == 1 and rows[0]["date"] == "2026-11-20"
     assert float(rows[0]["fin_close"]) == 3215.57 and float(rows[0]["xe_pct"]) == -6.12
+
+
+def test_tsmc_optional_and_parsed():
+    from pool.sources import twse
+
+    class Ctx:
+        def __init__(self, data):
+            self.http = type("H", (), {"json": lambda s, u, p=None: {"stat": "OK", "data": data}})()
+
+    import datetime as dt
+    D = dt.date(2026, 12, 3)
+    row = ["115/12/03", "1", "1", "2,300.00", "2,330.00", "2,280.00", "2,315.00", "+5.00", "1", ""]
+    t = twse._tsmc(Ctx([row]), D)
+    assert t == {"close": 2315.0, "chg": 5.0, "chg_pct": 0.22}
+    row[7] = "-30.00"
+    assert twse._tsmc(Ctx([row]), D)["chg_pct"] == -1.28
+    assert twse._tsmc(Ctx([]), D) is None                       # 查無當日：略過，不丟錯
+    assert "tsmc" not in _run()[0]["items"]["sector_idx"]["v"]  # 樣本沒有 STOCK_DAY：五個指數照常、少台積電

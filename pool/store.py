@@ -18,7 +18,7 @@ SERIES = {
     "opt_pc": ["date", "pc_oi_pct", "pc_vol_pct", "put_oi", "call_oi"],
     "vix_daily": ["date", "close", "close_1min_avg"],
     "margin_daily": ["date", "balance_bn", "short_balance"],
-    "sector_daily": ["date"] + [f"{k}_{f}" for k in ("fin", "elec", "xfe", "xf", "xe") for f in ("close", "pct")],
+    "sector_daily": ["date"] + [f"{k}_{f}" for k in ("fin", "elec", "xfe", "xf", "xe", "tsmc") for f in ("close", "pct")],
     "opt_struct": _OPT_COLS,
     "tw_calendar": ["date"],
     "availability": ["date", "item", "first_ok_at", "src"],
