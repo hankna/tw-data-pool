@@ -7,7 +7,7 @@
  "groups": {
   "tw_close": "台股收盤後資料，目標日＝最近一個已收盤的台股交易日 D",
   "tw_night": "台指期夜盤，目標＝最近一個已結束的夜盤（期交所歸屬於下一個交易日 N）",
-  "us_close": "美股收盤，目標日＝FinMind USStockPrice ^GSPC 的最新日期 U"
+  "us_close": "美股收盤，目標日＝最近一個已收盤的美股交易日 U（台灣 U+1 日 05:00 後可得；休市日由規則推算，來源過了期限仍無資料就採最新一筆）"
  },
  "items": {
   "taiex": {
@@ -96,7 +96,7 @@
      "chg": "口，對前一交易日"
     }
    },
-   "note": "OpenAPI 只給最新一日：回傳 Date 不等於 D 就視為尚未公布，改用下一個來源。chg 需要前一日值，取自 series/fut_oi.csv。"
+   "note": "OpenAPI 只給最新一日，而且隔天早上才換日：回傳 Date 不等於 D 時，改用官網下載 futContractsDateDown（同一份資料，15:00 左右公布，src 標 TAIFEX:futContractsDateDown），再不行才用 FinMind。chg 需要前一日值，取自 series/fut_oi.csv。"
   },
   "fut_flow": {
    "group": "tw_close",
@@ -109,7 +109,7 @@
     "buy_k|sell_k": "千元，對應的交易契約金額",
     "net_oi": "口，淨未平倉（同 fut_inst.foreign.net_oi）"
    },
-   "note": "契約金額×1000÷口數÷200＝外資當日買進或賣出成交均價；derived.fi_cost 用它估計外資期貨持倉成本。歷史由 futContractsDateDown 回補（一次可查一年）。"
+   "note": "契約金額×1000÷口數÷200＝外資當日買進或賣出成交均價；derived.fi_cost 用它估計外資期貨持倉成本。歷史由 futContractsDateDown 回補（一次可查一年）。OpenAPI 尚未換日時改用官網下載 futContractsDateDown（當天 15:00 左右公布）。"
   },
   "fut_retail": {
    "group": "tw_close",
@@ -126,7 +126,7 @@
      "chg_pct": "百分點，對前一交易日"
     }
    },
-   "note": "小台＝小型臺指期貨（MTX），微台＝微型臺指期貨（TMF）。常見的反向指標：散戶愈偏多，指數愈容易往讓散戶難受的方向走。"
+   "note": "小台＝小型臺指期貨（MTX），微台＝微型臺指期貨（TMF）。常見的反向指標：散戶愈偏多，指數愈容易往讓散戶難受的方向走。三大法人淨未平倉在 OpenAPI 尚未換日時改用官網下載 futContractsDateDown。"
   },
   "opt_inst": {
    "group": "tw_close",
@@ -304,42 +304,47 @@
   },
   "us_index": {
    "group": "us_close",
-   "due": "06:05",
+   "due": "07:05",
    "sources": [
     "FinMind:USStockPrice?data_id=^GSPC,^IXIC,^DJI,^SOX"
    ],
    "fields": {
     "close": "",
     "chg_pct": "對前一筆 Close"
-   }
+   },
+   "note": "FinMind 的美股資料實測在台灣 06:32～07:54 之間上線（文件寫 08:00），所以 07:12～08:42 排了四個時段。06:15 的朝邸錄讀到的會是 pending，照報告自己的外部來源清單處理。"
   },
   "us_stock": {
    "group": "us_close",
-   "due": "06:05",
+   "due": "07:05",
    "sources": [
     "FinMind:USStockPrice?data_id=NVDA,TSM,AMD,AVGO,MU"
    ],
    "fields": {
     "close": "美元",
     "chg_pct": ""
-   }
+   },
+   "note": "同 us_index。"
   },
   "us_vix": {
    "group": "us_close",
-   "due": "06:05",
+   "due": "05:40",
    "sources": [
+    "CBOE:VIX_History.csv",
     "FinMind:USStockPrice?data_id=^VIX"
    ],
    "fields": {
     "close": "",
     "chg": ""
-   }
+   },
+   "note": "Cboe 官方每日歷史檔優先（cdn-api.cboe.com），尚未更新到目標日就用 FinMind 或等下個時段。"
   },
   "us_yield": {
    "group": "us_close",
-   "due": "06:05",
+   "due": "05:00",
    "timeout_h": 24,
    "sources": [
+    "USTreasury:par-yield-curve-rates",
     "FinMind:GovernmentBondsYield?data_id=United States 10-Year,United States 2-Year"
    ],
    "fields": {
@@ -347,7 +352,8 @@
     "y2": "%",
     "y10_chg_bp": "",
     "y2_chg_bp": ""
-   }
+   },
+   "note": "美國財政部每日面額殖利率曲線優先（台灣 05:00 前公布前一日數字），FinMind 備援（晚一到兩天）。財政部是固定期限殖利率（CMT），和報價網站的指標券殖利率通常差幾個基點；漲跌 bp 用同一來源的前一筆算，src 欄標明實際來源。"
   }
  },
  "derived": {
@@ -451,7 +457,11 @@
   "tue_to_sat": [
    "05:12",
    "06:02",
-   "06:32"
+   "06:32",
+   "07:12",
+   "07:42",
+   "08:12",
+   "08:42"
   ],
   "mon_to_fri": [
    "14:12",

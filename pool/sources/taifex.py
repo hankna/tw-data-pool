@@ -1,4 +1,5 @@
-"""期交所解析：OpenAPI（只給最新一日，須核對 Date）、futDataDown／optDataDown（CSV，Big5）、VIX 月檔。"""
+"""期交所解析：OpenAPI（只給最新一日，須核對 Date；隔天早上才換日）、官網下載 futContractsDateDown／futDataDown／
+optDataDown（CSV，Big5，收盤後當天公布）、VIX 月檔。"""
 from __future__ import annotations
 import csv
 import datetime as dt
@@ -25,18 +26,69 @@ def _i(s):
     return int(num(s))
 
 
+_FUT_CSV_SRC = "TAIFEX:futContractsDateDown"
+
+
+def _fut_csv(ctx, D):
+    """官網「三大法人－區分各期貨契約」下載（futContractsDateDown，Big5 CSV），轉成 OpenAPI 的欄名。
+    欄位順序：日期、商品名稱、身份別、多方交易口數、多方交易契約金額(千元)、空方交易口數、空方交易契約金額(千元)、
+    多空交易口數淨額、多空交易契約金額淨額、多方未平倉口數、金額、空方未平倉口數、金額、多空未平倉口數淨額、金額。"""
+    ctx.not_before(D, "15:00", "期交所三大法人下載")   # 讀穿與強制重抓不經 due：收盤後公布前不取
+    key = iso(D).replace("-", "/")
+    raw = ctx.cached(("csv", "futContractsDateDown", key), lambda: ctx.http.bytes(
+        "https://www.taifex.com.tw/cht/3/futContractsDateDown",
+        post={"queryStartDate": key, "queryEndDate": key, "commodityId": ""}))
+    out = []
+    for r in csv.reader(io.StringIO(raw.decode("big5", "ignore"))):
+        if len(r) >= 14 and r[0].strip() == key:
+            out.append({"Date": ymd(D), "ContractCode": r[1].strip(), "Item": r[2].strip(),
+                        "TradingVolume(Long)": r[3], "TradingValue(Long)(Thousands)": r[4],
+                        "TradingVolume(Short)": r[5], "TradingValue(Short)(Thousands)": r[6],
+                        "OpenInterest(Net)": r[13]})
+    if not out:
+        raise NotYet(f"期交所 futContractsDateDown 尚無 {iso(D)}")
+    return out
+
+
+def _fut_rows(ctx, D):
+    """三大法人各期貨契約列（OpenAPI 欄名），以及實際來源標籤（走 OpenAPI 時為 None）。
+    OpenAPI 只給「最新一日」，而且要到隔天早上才換成當日：2026-12-03 15:31 實測官網下載已有當日資料、
+    OpenAPI 仍是前一日；11-27～12-02 連續四個交易日，只靠 OpenAPI 的 fut_flow、fut_retail 都到隔天上午才補到。
+    所以 OpenAPI 日期不符或連不上時，改用官網下載（同一份資料，15:00 左右公布）。同一次執行只判斷一次。"""
+    key = ("fut_rows", iso(D))
+    if key not in ctx._cache:
+        try:
+            rows = _open(ctx, _FUT)
+            _check_date(rows, D, "期貨法人")
+            ctx._cache[key] = (rows, None, None)
+        except (NotYet, SourceError) as first:
+            try:
+                ctx._cache[key] = (_fut_csv(ctx, D), _FUT_CSV_SRC, None)
+            except NotYet as e:
+                # 兩邊都還沒有：OpenAPI 是連線失敗的話回報失敗（讓有 FinMind 備援的項目照樣往下試）
+                ctx._cache[key] = (None, None, first if isinstance(first, SourceError) else e)
+            except SourceError as e:
+                ctx._cache[key] = (None, None, e)
+    rows, src, err = ctx._cache[key]
+    if err is not None:
+        raise err
+    return rows, src
+
+
 _ITEM = {"外資及陸資": "foreign", "投信": "trust", "自營商": "dealer"}
 
 
 def fut_inst(ctx):
     D = ctx.d("tw_last")
-    rows = _open(ctx, _FUT)
-    _check_date(rows, D, "期貨法人")
+    rows, src = _fut_rows(ctx, D)
     cur = {_ITEM[r["Item"]]: _i(r["OpenInterest(Net)"]) for r in rows if r["ContractCode"] == "臺股期貨" and r["Item"] in _ITEM}
     if len(cur) < 3:
         raise SourceError("期貨法人缺列")
     prev = _prev_fut(ctx)
-    return {k: {"net_oi": v, "chg": (v - prev[k]) if k in prev else None} for k, v in cur.items()}, D
+    out = {k: {"net_oi": v, "chg": (v - prev[k]) if k in prev else None} for k, v in cur.items()}
+    if src:
+        out["_src"] = src
+    return out, D
 
 
 def _prev_fut(ctx):
@@ -66,14 +118,16 @@ def fut_flow(ctx):
     """外資臺股期貨當日多空交易口數與契約金額、淨未平倉（OpenAPI，和 fut_inst 同一份回應）。
     契約金額 ÷ 口數 ÷ 每點 200 元＝外資當天的買進或賣出成交均價，資料池用它估計外資期貨的持倉成本。"""
     D = ctx.d("tw_last")
-    rows = _open(ctx, _FUT)
-    _check_date(rows, D, "期貨法人")
+    rows, src = _fut_rows(ctx, D)
     hit = [r for r in rows if r["ContractCode"] == "臺股期貨" and r["Item"] == "外資及陸資"]
     if len(hit) != 1:
         raise SourceError("外資臺股期貨缺列")
     r = hit[0]
-    return flow_row([r["TradingVolume(Long)"], r["TradingValue(Long)(Thousands)"], r["TradingVolume(Short)"],
-                     r["TradingValue(Short)(Thousands)"], r["OpenInterest(Net)"]]), D
+    out = flow_row([r["TradingVolume(Long)"], r["TradingValue(Long)(Thousands)"], r["TradingVolume(Short)"],
+                    r["TradingValue(Short)(Thousands)"], r["OpenInterest(Net)"]])
+    if src:
+        out["_src"] = src
+    return out, D
 
 
 def market_oi(rows, d, code):
@@ -94,8 +148,7 @@ def retail_calc(inst_net: int, oi: int) -> dict:
 def fut_retail(ctx):
     """小台（MTX）與微台（TMF）散戶多空比：三大法人淨未平倉取 OpenAPI，全市場未平倉取 futDataDown。"""
     D = ctx.d("tw_last")
-    rows = _open(ctx, _FUT)
-    _check_date(rows, D, "期貨法人")
+    rows, src = _fut_rows(ctx, D)
     prev = {}
     if ctx.series is not None:
         for r in ctx.series.rows("retail_daily"):
@@ -113,6 +166,8 @@ def fut_retail(ctx):
         old = num(prev.get(f"{k}_retail_pct")) if prev else None
         v["chg_pct"] = rnd(v["retail_pct"] - old, 2) if old is not None and v["retail_pct"] is not None else None
         out[k] = v
+    if src:
+        out["_src"] = src + "+futDataDown"
     return out, D
 
 

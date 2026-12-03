@@ -82,18 +82,20 @@ GitHub Actions（每天 9 次，見第 5 節）
 |---|---|---|---|
 | taiex、tpex | FinMind | 證交所、櫃買 | 收盤與證交所 MI_INDEX 比對 |
 | inst_spot 三大法人 | 證交所 BFI82U | FinMind | 外資含外資自營；自營含避險 |
-| fut_inst、opt_inst | 期交所 OpenAPI | FinMind | OpenAPI 只給最新一日，要核對 Date |
+| fut_inst、opt_inst | 期交所 OpenAPI | fut_inst：官網下載 futContractsDateDown，再 FinMind；opt_inst：FinMind | OpenAPI 只給最新一日，要核對 Date；而且隔天早上才換日（2026-12-03 15:31 實測官網下載已有當日、OpenAPI 仍是前一日），當晚由官網下載或 FinMind 提供 |
 | tx_day、tx_night | 期交所 futDataDown | FinMind | 夜盤歸屬下一個交易日；近月取 6 碼最小者 |
 | txo_oi | FinMind（逐履約價） | 期交所 optDataDown | 排除當日到期契約；週選有 W（週三）與 F（週五）兩種 |
 | pc_ratio | 期交所 OpenAPI | 由 txo_oi 自算 | 兩者必須相等，當作 txo_oi 的檢核 |
 | large_traders | 期交所 OpenAPI | 期交所 largeTraderFutDown CSV（OpenAPI 晚一天時） | 取 TX、全部月份（OpenAPI 999912、CSV 999999）；2026-11-24 兩來源逐欄相同 |
 | vix | 期交所月檔 | FinMind（需金鑰） | Big5、Tab 分隔 |
 | opt_struct 選擇權籌碼與波動結構 | 期交所 optDataDown（當日與前一交易日）＋callsAndPutsDateDown＋VIX 月檔 | 無 | 2026-11-26 新增，定義見 `docs/OPT_STRUCT.md`；非關鍵項目，只給盤後事實 |
-| fut_flow 外資臺股期貨當日成交 | 期交所 OpenAPI（和 fut_inst 同一份） | 無 | 2026-11-29 新增。契約金額（千元）×1000÷口數÷200＝外資當天買進或賣出成交均價，供 derived.fi_cost 估計外資期貨成本 |
+| fut_flow 外資臺股期貨當日成交 | 期交所 OpenAPI（和 fut_inst 同一份） | 官網下載 futContractsDateDown（同一份資料；fut_retail 的法人淨未平倉也一樣） | 2026-11-29 新增。契約金額（千元）×1000÷口數÷200＝外資當天買進或賣出成交均價，供 derived.fi_cost 估計外資期貨成本 |
 | fut_retail 小台、微台散戶多空比 | 期交所 OpenAPI（三大法人淨未平倉）＋futDataDown MTX、TMF（全市場未平倉） | 無 | 2026-11-29 新增。散戶多空比＝−三大法人淨未平倉÷全市場未平倉；全市場只加一般時段、單式契約（不含「/」價差列） |
 | margin | 證交所 MI_MARGN | FinMind | 單位仟元與元 |
 | usd_twd | 臺灣銀行牌告匯率 CSV（rate.bot.com.tw/xrt/flcsv/0/日期） | FinMind | 這是臺銀牌告，不是台北外匯經紀收盤價；臺銀一天掛牌多次，當日牌價 16:30 後才收錄（讀穿、強制重抓同樣適用）；回應檔名（ExchangeRate@YYYYMMDDHHMM.csv）缺少或資料日與請求日不符就拒收改走 FinMind；11/20、11/24、11/25 兩來源相同 |
-| us_index、us_stock、us_vix、us_yield | FinMind | 無（報告自行外搜） | 台灣 06:00 後才更新 |
+| us_yield | 美國財政部每日公債面額殖利率曲線（年度 CSV） | FinMind | 財政部台灣 05:00 前公布前一日數字（2026-12-03 實測 04:56）；FinMind 晚一到兩天。財政部是固定期限殖利率（CMT），和報價網站的指標券殖利率通常差幾個基點，漲跌 bp 用同一來源的前一筆算。財政部 2026-11 底改過網址，再改時自動退回 FinMind |
+| us_vix | Cboe VIX 每日歷史檔（cdn-api.cboe.com） | FinMind | 尚未更新到目標日就用 FinMind 或等下個時段 |
+| us_index、us_stock | FinMind | 無（報告自行外搜） | FinMind 文件寫 08:00 更新，實測 06:32～07:54 之間上線；07:12～08:42 排四個時段。免金鑰又合規的美股指數來源目前沒有（Stooq 2026 年起要驗證碼換金鑰、Yahoo 的 robots 禁止抓取），06:15 的朝邸錄照自己的外部來源清單處理 |
 
 不在範圍：盤中資料（照舊讀主機快照 `midday_latest.json`、`day_path_latest.json`）、新聞與事件、原油黃金比特幣、Apollo、SemiAnalysis、個股。
 
@@ -132,7 +134,9 @@ logs/health.json                        每週產生：各項目公布時間分�
 | 時點 | 星期 | 這時通常補得到 | 趕上哪份報告 |
 |---|---|---|---|
 | 05:12 | 二～六 | 夜盤收盤；順便重抓前一日的關鍵項目，偵測修訂 | 美台 05:37 |
-| 06:02、06:32 | 二～六 | 美股收盤、美債殖利率 | 朝邸錄 06:15 |
+| 05:12 | 二～六 | （同一時段）美債殖利率（美國財政部） | 朝邸錄 06:15 |
+| 06:02、06:32 | 二～六 | 美股 VIX（Cboe） | 朝邸錄 06:15 |
+| 07:12、07:42、08:12、08:42 | 二～六 | 美股指數與個股（FinMind 06:32 之後才上線；2026-12-03 新增） | 盤中簡報 11:12 |
 | 14:12 | 一～五 | 加權、櫃買、台指 VIX | — |
 | 15:22 | 一～五 | 三大法人現貨、期貨與選擇權法人、台指期日盤 | — |
 | 16:17 | 一～五 | 逐履約價未平倉、賣權買權比、大額交易人、匯率 | — |

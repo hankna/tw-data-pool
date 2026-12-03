@@ -74,6 +74,8 @@ class FixtureHttp:
         if "callsAndPutsDateDown" in url:
             return self._load("taifex_callsAndPutsDateDown_TXO_" + post["queryStartDate"].replace("/", "") + "_"
                               + post["queryEndDate"].replace("/", "") + ".csv")
+        if "futContractsDateDown" in url:   # 官網三大法人下載：樣本由同日 OpenAPI 樣本轉成官網 CSV 欄位順序（Big5），只留四種契約
+            return self._load("taifex_futContractsDateDown_" + post["queryStartDate"].replace("/", "") + ".csv")
         if "futDataDown" in url:
             return self._load(f"taifex_futDataDown_{post.get('commodity_id', 'TX')}_" + post["queryStartDate"].replace("/", "") + ".csv")
         if "rate.bot.com.tw/xrt/flcsv/0/" in url:   # 臺灣銀行牌告匯率（樣本只含 USD 一列，遠期欄以 0 表示無報價）

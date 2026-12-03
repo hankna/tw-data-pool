@@ -25,7 +25,7 @@ TW = dt.timezone(dt.timedelta(hours=8))
 
 def test_crons_come_from_pool_yml():
     crons = clock.load_crons(clock.POOL_YML.read_text("utf-8"))
-    assert len(crons) == 9 and "12 6 * * 1-5" in crons and "12 21 * * 1-5" in crons
+    assert len(crons) == 13 and "12 6 * * 1-5" in crons and "12 21 * * 1-5" in crons
 
 
 def test_weekday_afternoon_slots_in_taiwan_time():
@@ -40,7 +40,8 @@ def test_night_slots_follow_utc_weekday():
     # 台灣週六 05:12＝UTC 週五 21:12，要觸發；台灣週日、週一清晨不觸發
     start = dt.datetime(2026, 11, 28, 0, 0, tzinfo=TW)
     got = [t.astimezone(TW).strftime("%m/%d %H:%M") for t, _ in clock.fires(crons, start, start + dt.timedelta(days=2, hours=12))]
-    assert got == ["11/28 05:12", "11/28 06:02", "11/28 06:32"]
+    # 07:12～08:42 四個時段補 FinMind 美股（06:32 之後才上線）；08:12、08:42 是 UTC 當天，星期欄位要用 2-6
+    assert got == ["11/28 05:12", "11/28 06:02", "11/28 06:32", "11/28 07:12", "11/28 07:42", "11/28 08:12", "11/28 08:42"]
 
 
 @pytest.mark.parametrize("bad", [

@@ -95,7 +95,8 @@ def test_finmind_token_4xx_falls_back(monkeypatch):
 def test_recheck_failure_keeps_previous_value():
     out, d = build()
     later = cal.parse_now("2026-11-21T07:00:00")
-    again = runmod.run(FixtureHttp(off={"FinMind", "twse.com.tw", "openapi.taifex.com.tw"}), Store(d), later, recheck=True)
+    # 期交所兩條路（OpenAPI、官網三大法人下載）都失效，fut_inst 才算重抓失敗
+    again = runmod.run(FixtureHttp(off={"FinMind", "twse.com.tw", "openapi.taifex.com.tw", "futContractsDateDown"}), Store(d), later, recheck=True)
     for k in ("taiex", "inst_spot", "margin", "fut_inst"):
         assert again["items"][k]["status"] == "ok" and again["items"][k]["v"] == out["items"][k]["v"], k
     assert any("沿用原值" in n for n in again["health"]["notes"])
