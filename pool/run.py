@@ -43,6 +43,9 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str):
     if (e := g("taiex")):
         v = e["v"]
         store.upsert("taiex_daily", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"], "turnover_bn": v["turnover_bn"]}])
+    if (e := g("sector_idx")):
+        store.upsert("sector_daily", [{"date": e["asof"], **{f"{k}_{f}": x[src] for k, x in e["v"].items()
+                                                              for f, src in (("close", "close"), ("pct", "chg_pct"))}}])
     if (e := g("inst_spot")):
         v = e["v"]
         store.upsert("inst_daily", [{"date": e["asof"], "foreign_bn": v["foreign_bn"], "trust_bn": v["trust_bn"], "dealer_bn": v["dealer_bn"], "total_bn": v["total_bn"]}])

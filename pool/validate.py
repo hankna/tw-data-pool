@@ -28,6 +28,10 @@ def check(name: str, v: dict, cfg: dict) -> None:
             raise SourceError(f"加權漲跌幅 {v['chg_pct']}% 超過 {rule['abs_chg_pct_max']}%")
         if v["turnover_bn"] < rule["turnover_bn_min"]:
             raise SourceError("加權成交金額過小")
+    if name == "sector_idx":
+        for k, x in v.items():
+            if not x["close"] > 0 or abs(x["chg_pct"]) > 10.5:
+                raise SourceError(f"類股指數 {k} 數值異常")
     if name == "inst_spot":
         if abs(v["foreign_bn"] + v["trust_bn"] + v["dealer_bn"] - v["total_bn"]) > 0.02:
             raise SourceError("三大法人分項加總不等於合計")
