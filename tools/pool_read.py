@@ -105,10 +105,13 @@ _ZH = [
     ("TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfCalls", lambda s: "期交所 OpenAPI 三大法人選擇權"),
     ("TAIFEX:openapi/PutCallRatio", lambda s: "期交所 OpenAPI 賣權買權比"),
     ("TAIFEX:openapi/OpenInterestOfLargeTraders", lambda s: "期交所 OpenAPI 大額交易人未沖銷部位"),
+    ("TAIFEX:futContractsDateDown", lambda s: "期交所 三大法人期貨（官網下載）"),
     ("TAIFEX:futDataDown", lambda s: "期交所 期貨每日交易行情下載"),
     ("TAIFEX:optDataDown+callsAndPutsDateDown", lambda s: "期交所 選擇權每日行情與三大法人買賣權分計（資料池計算）"),
     ("TAIFEX:optDataDown", lambda s: "期交所 選擇權每日交易行情下載"),
     ("TAIFEX:file", lambda s: "期交所 臺指選擇權波動率指數每日檔"),
+    ("USTreasury:", lambda s: "美國財政部 每日公債殖利率曲線"),
+    ("CBOE:", lambda s: "Cboe VIX 每日歷史檔"),
     ("derived:", lambda s: "資料池自算（逐履約價加總，已排除當日到期）"),
 ]
 

@@ -6,7 +6,7 @@ from tests.fixture_http import FixtureHttp
 from tests.compare import diff
 
 GOLD = json.loads((Path(__file__).parent / "golden" / "digest_2026-11-20.json").read_text("utf-8"))
-NOW = cal.parse_now("2026-11-21T06:35:00")
+NOW = cal.parse_now("2026-11-21T07:15:00")   # 07:05 之後：美股指數與個股的預計時間（FinMind 實際上線時間）已到
 
 
 def build(off=(), d=None):

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from . import calendar as cal_mod, optstruct, txo as txo_mod, validate
 from .derive import derive
-from .sources import Ctx, bot, finmind, taifex, tpex, twse
+from .sources import Ctx, bot, cboe, finmind, taifex, tpex, twse, ustreasury
 from .util import NotYet, SourceError, iso, parse_date
 
 CATALOG = Path(__file__).with_name("catalog.json")
@@ -139,10 +139,10 @@ REG = {
     "usd_twd": {"BOT": bot.usd_twd, "FinMind": finmind.usd_twd},
     "us_index": {"FinMind": finmind.us_index},
     "us_stock": {"FinMind": finmind.us_stock},
-    "us_vix": {"FinMind": finmind.us_vix},
-    "us_yield": {"FinMind": finmind.us_yield},
+    "us_vix": {"CBOE": cboe.us_vix, "FinMind": finmind.us_vix},
+    "us_yield": {"USTreasury": ustreasury.us_yield, "FinMind": finmind.us_yield},
 }
-OFFICIAL = {"TWSE", "TAIFEX", "TPEx", "BOT", "derived"}
+OFFICIAL = {"TWSE", "TAIFEX", "TPEx", "BOT", "USTreasury", "CBOE", "derived"}
 
 
 def chain(name: str, cfg: dict, policy: str):

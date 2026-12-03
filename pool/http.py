@@ -16,6 +16,8 @@ ALLOWED = {
     "openapi.taifex.com.tw",
     "www.taifex.com.tw",
     "rate.bot.com.tw",
+    "home.treasury.gov",      # 美國財政部：公債殖利率曲線
+    "cdn-api.cboe.com",       # Cboe：VIX 每日歷史檔
 }
 MAX_BYTES = 8 * 1024 * 1024
 FINMIND = "https://api.finmindtrade.com/api/v4/data"
