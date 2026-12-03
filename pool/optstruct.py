@@ -365,6 +365,57 @@ def iv30(points, d: dt.date):
     return (lo[-1] if lo else hi[0])[1] * 100
 
 
+# ---------- 週三選、週五選分開（KGI 等券商「盤後籌碼快訊」常見的週選細節） ----------
+def pick_weekly(rows, d: dt.date, days, kind: str):
+    """kind：'W'（週三到期）或 'F'（週五到期）。回傳距到期 ≥ FRONT_MIN_TD 個交易日、到期日最近的那一檔
+    （contract, exp, td）；沒有符合的回傳 (None, None, None)。契約代號第 7 碼即到期種類（txo.expiry 同一套規則）。"""
+    exps = {}
+    for r in rows:
+        c = str(r["contract"]).strip()
+        if r["exp"] is not None and r["exp"] > d and "/" not in c and len(c) > 6 and c[6] == kind:
+            exps[c] = r["exp"]
+    for c in sorted(exps, key=lambda c: (exps[c], c)):
+        td = trading_days_to(d, exps[c], days)
+        if td >= FRONT_MIN_TD:
+            return c, exps[c], td
+    return None, None, None
+
+
+def oi_sum_contract(rows, contract: str):
+    """單一契約代號的買權、賣權未平倉合計；該契約完全沒有列（已下市或當日無資料）回傳 None。"""
+    tot, seen = {"call": 0, "put": 0}, False
+    for r in rows:
+        if str(r["contract"]).strip() == contract and r.get("oi") is not None:
+            tot[r["cp"]] += r["oi"]
+            seen = True
+    return tot if seen else None
+
+
+def weekly_point(rows, contract, d: dt.date, exp, td):
+    """單一週選契約的價平隱含波動率與未平倉比率（含 F 之外另一檔仍在市場的 pc_oi_pct）。"""
+    if contract is None:
+        return None
+    p = series_point(rows, contract, d, exp, td)
+    if p is None:
+        return None
+    out = {k: v for k, v in p.items() if not k.startswith("_")}
+    oi = oi_sum_contract(rows, contract)
+    if oi and oi["call"]:
+        out["put_oi"], out["call_oi"] = oi["put"], oi["call"]
+        out["pc_oi_pct"] = rnd(oi["put"] / oi["call"] * 100, 2)
+    return out
+
+
+def weekly_pair(rows, d: dt.date, days) -> dict:
+    """{'w': 週三選的 weekly_point 或 None, 'f': 週五選的 weekly_point 或 None}。
+    兩者和 pick_series 的 front（任一種、距到期最近者）互相獨立，可能其中一種就是 front。"""
+    out = {}
+    for kind, key in (("W", "w"), ("F", "f")):
+        c, exp, td = pick_weekly(rows, d, days, kind)
+        out[key] = weekly_point(rows, c, d, exp, td) if c else None
+    return out
+
+
 def _day_points(rows, d: dt.date, days) -> list:
     pk = pick_series(rows, d, days)
     out = []
@@ -421,6 +472,7 @@ def calc(cur, prev, inst_rows, d: dt.date, prev_day, days, vix_rows, taiex_rows)
     if res and bad:
         res["unreliable"] = "vix_suspect"
     vol["iv_resid"] = res
+    vol["weekly"] = weekly_pair(cur, d, days)
     return {"spec": SPEC, "flow": flow(inst_rows, d, prev_day), "oi": oi_change(cur, prev, d), "vol": vol}
 
 

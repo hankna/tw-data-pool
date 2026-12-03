@@ -80,6 +80,44 @@ def test_trading_days_falls_back_to_weekdays_beyond_calendar():
     assert osx.trading_days_to(D, D, []) == 0
 
 
+# ---------- 週三選、週五選分開 ----------
+def _weekly_rows(specs, d=D):
+    """specs: [(contract, exp, call_oi, put_oi)]，每檔 9 個履約價，sigma 固定 0.5 方便驗證 iv_atm。"""
+    out = []
+    for c, exp, call_oi, put_oi in specs:
+        tau = (exp - d).days / 365
+        for k in range(38000, 42001, 500):
+            for cp, oi in (("call", call_oi), ("put", put_oi)):
+                out.append({"contract": c, "cp": cp, "strike": float(k), "oi": oi, "exp": exp,
+                            "settle": osx.b76(40000.0, k, tau, 0.5, cp)})
+    return out
+
+
+def test_weekly_pair_computes_w_and_f_separately():
+    days = [D + dt.timedelta(days=i) for i in range(0, 40) if (D + dt.timedelta(days=i)).weekday() < 5]
+    rows = _weekly_rows([("202611W4", dt.date(2026, 11, 25), 100, 300), ("202611F4", dt.date(2026, 11, 27), 200, 50)])
+    pair = osx.weekly_pair(rows, D, days)
+    assert pair["w"]["contract"] == "202611W4" and pair["w"]["iv_atm"] == pytest.approx(50, abs=1)
+    assert (pair["w"]["call_oi"], pair["w"]["put_oi"], pair["w"]["pc_oi_pct"]) == (900, 2700, 300.0)
+    assert pair["f"]["contract"] == "202611F4"
+    assert (pair["f"]["call_oi"], pair["f"]["put_oi"], pair["f"]["pc_oi_pct"]) == (1800, 450, 25.0)
+
+
+def test_weekly_pair_none_when_too_close_to_expiry_or_missing():
+    days = [D + dt.timedelta(days=i) for i in range(0, 40) if (D + dt.timedelta(days=i)).weekday() < 5]
+    # W4 距到期只剩 1 個交易日（視同 front 規則排除）；沒有任何 F 契約
+    rows = _weekly_rows([("202611W4", dt.date(2026, 11, 23), 100, 100)])
+    pair = osx.weekly_pair(rows, D, days)
+    assert pair == {"w": None, "f": None}
+
+
+def test_oi_sum_contract_ignores_other_contracts_and_missing_oi():
+    rows = [{"contract": "202611W4", "cp": "call", "oi": 10}, {"contract": "202611W4", "cp": "put", "oi": 5},
+            {"contract": "202611F4", "cp": "call", "oi": 999}, {"contract": "202611W4", "cp": "call", "oi": None}]
+    assert osx.oi_sum_contract(rows, "202611W4") == {"call": 10, "put": 5}
+    assert osx.oi_sum_contract(rows, "202612") is None
+
+
 # ---------- 未平倉增減 ----------
 def test_oi_change_excludes_expiring_and_ranks_added_strikes():
     exp_w, exp_m = dt.date(2026, 11, 25), dt.date(2026, 12, 16)
