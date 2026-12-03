@@ -8,6 +8,7 @@ from pathlib import Path
 from .optstruct import SERIES_COLS as _OPT_COLS
 
 SERIES = {
+    "taiex_long": ["date", "open", "high", "low", "close"],
     "taiex_daily": ["date", "open", "high", "low", "close", "turnover_bn"],
     "inst_daily": ["date", "foreign_bn", "trust_bn", "dealer_bn", "total_bn"],
     "fut_oi": ["date", "foreign_net_oi", "trust_net_oi", "dealer_net_oi"],

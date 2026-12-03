@@ -43,6 +43,8 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str):
     if (e := g("taiex")):
         v = e["v"]
         store.upsert("taiex_daily", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"], "turnover_bn": v["turnover_bn"]}])
+        if None not in (v["open"], v["high"], v["low"]):
+            store.upsert("taiex_long", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"]}])
     if (e := g("sector_idx")):
         store.upsert("sector_daily", [{"date": e["asof"], **{f"{k}_{f}": x[src] for k, x in e["v"].items()
                                                               for f, src in (("close", "close"), ("pct", "chg_pct"))}}])
@@ -147,6 +149,8 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     # 外資期貨估計成本、VIX 一年百分位要長序列：太短就先回補（同一天只試一次，失敗不影響其他項目）
     if items.get("fut_flow", {}).get("status") in DONE or items.get("vix", {}).get("status") in DONE:
         history.ensure(http, store, parse_date(cal["tw_last"]), now.date())
+    if items.get("taiex", {}).get("status") in DONE:
+        history.ensure_taiex_long(http, store, parse_date(cal["tw_last"]), sleep=getattr(http, "pause", 1.0))
     txd = items.get("tx_day", {})
     settle = txd.get("v", {}).get("settle") if txd.get("status") in DONE and txd.get("asof") == cal["tw_last"] else None
     derived["fi_cost"] = history.fi_cost(store.rows("fut_flow"), cal["tw_last"], settle)

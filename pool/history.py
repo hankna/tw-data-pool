@@ -122,6 +122,79 @@ def ensure(http, store, D: dt.date, today: dt.date) -> list:
     return done
 
 
+# ---------------- 加權指數長期日 K（taiex_long） ----------------
+TL_START = (2005, 1)          # R3 歷史條件觸及率要用的起點
+TL_MAX_MONTHS = 24            # 每次執行最多補幾個月（回補分多天完成，避免單次太久）
+TL_URL = "https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST"
+
+
+def _roc_iso(s: str):
+    try:
+        y, m, d = (int(x) for x in str(s).strip().split("/"))
+        return dt.date(y + 1911, m, d).isoformat()
+    except ValueError:
+        return None
+
+
+def taiex_long_month(http, y: int, m: int) -> list:
+    """證交所 MI_5MINS_HIST 月檔 → [{date, open, high, low, close}]；該月沒有資料回空串列。"""
+    j = http.json(TL_URL, {"date": f"{y}{m:02d}01", "response": "json"})
+    if not isinstance(j, dict) or j.get("stat") not in (None, "OK"):
+        return []
+    out = []
+    for r in j.get("data", []):
+        d = _roc_iso(r[0]) if r else None
+        if d and len(r) >= 5:
+            o, h, l, c = (num(x) for x in r[1:5])
+            if None not in (o, h, l, c):
+                out.append({"date": d, "open": o, "high": h, "low": l, "close": c})
+    return out
+
+
+def ensure_taiex_long(http, store, today: dt.date, sleep=1.0) -> list:
+    """補齊 taiex_long：本月一定重抓（盤中欄以月檔為準），更早的月份只補還沒有任何一列的，最新的先補。
+    任何一次連線失敗就停手（不重試、不拖長整體執行時間），下次執行再接著補。"""
+    import time
+    have = {r["date"][:7] for r in store.rows("taiex_long")}
+    tried = _read_marker(store)
+    months, y, m = [], today.year, today.month
+    while (y, m) >= TL_START:
+        key = f"{y}-{m:02d}"
+        if (y, m) == (today.year, today.month) or (key not in have and key not in tried):
+            months.append((y, m, key))
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    done = []
+    for y, m, key in months[:TL_MAX_MONTHS + 1]:
+        try:
+            rows = taiex_long_month(http, y, m)
+        except Exception as e:  # noqa: BLE001
+            print(f"[回補] taiex_long {key} 失敗：{type(e).__name__}", file=sys.stderr)
+            break
+        if rows:
+            store.upsert("taiex_long", rows)
+        elif key != f"{today.year}-{today.month:02d}":
+            tried.add(key)          # 該月確實沒有資料（例如尚未開市的年月），不再重試
+        done.append(f"{key}:{len(rows)}")
+        time.sleep(sleep)
+    _write_marker(store, tried)
+    if done:
+        print("[回補] taiex_long " + " ".join(done), file=sys.stderr)
+    return done
+
+
+def _read_marker(store) -> set:
+    try:
+        return set(json.loads((store.root / "logs" / "taiex_long.json").read_text("utf-8")).get("empty", []))
+    except (OSError, ValueError):
+        return set()
+
+
+def _write_marker(store, tried: set):
+    p = store.root / "logs" / "taiex_long.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"empty": sorted(tried)}, ensure_ascii=False) + "\n", "utf-8")
+
+
 # ---------------- 衍生值 ----------------
 def _px(lots, k):
     lots, k = num(lots), num(k)
