@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-03T15:13:14+08:00",
- "snapshot_id": "eed57b19",
+ "generated_at": "2026-12-03T15:22:08+08:00",
+ "snapshot_id": "d876ebcd",
  "calendar": {
   "tw_last": "2026-12-03",
   "tw_prev": "2026-12-02",
@@ -34,8 +34,18 @@
    }
   },
   "inst_spot": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-03",
+   "status": "ok",
+   "src": "TWSE:BFI82U",
+   "v": {
+    "foreign_bn": 363.21,
+    "trust_bn": 90.96,
+    "dealer_bn": 72.3,
+    "dealer_self_bn": 42.22,
+    "dealer_hedge_bn": 30.08,
+    "total_bn": 526.47
+   },
+   "xcheck": "match"
   },
   "fut_inst": {
    "status": "pending",
