@@ -169,6 +169,7 @@ date,item,first_ok_at,src
 2026-12-03,opt_inst,2026-12-03T16:17:08+08:00,FinMind:TaiwanOptionInstitutionalInvestors
 2026-12-03,opt_struct,2026-12-03T16:17:08+08:00,TAIFEX:optDataDown+callsAndPutsDateDown
 2026-12-03,pc_ratio,2026-12-03T16:17:08+08:00,derived:txo_oi（排除當日到期）
+2026-12-03,sector_idx,2026-12-04T12:29:31+08:00,TWSE:MI_INDEX
 2026-12-03,taiex,2026-12-03T15:13:14+08:00,FinMind:TaiwanStockPrice
 2026-12-03,tpex,2026-12-03T15:13:14+08:00,FinMind:TaiwanStockPrice
 2026-12-03,tx_day,2026-12-03T16:17:08+08:00,TAIFEX:futDataDown

@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-04T08:12:12+08:00",
- "snapshot_id": "f177e404",
+ "generated_at": "2026-12-04T12:29:31+08:00",
+ "snapshot_id": "996f7282",
  "calendar": {
   "tw_last": "2026-12-03",
   "tw_prev": "2026-12-02",
@@ -24,6 +24,43 @@
    },
    "xcheck": "match",
    "rev": 1
+  },
+  "sector_idx": {
+   "asof": "2026-12-03",
+   "status": "ok",
+   "src": "TWSE:MI_INDEX",
+   "v": {
+    "xf": {
+     "close": 37412.95,
+     "chg": 791.06,
+     "chg_pct": 2.16
+    },
+    "xe": {
+     "close": 24192.25,
+     "chg": 346.15,
+     "chg_pct": 1.45
+    },
+    "xfe": {
+     "close": 15945.35,
+     "chg": 466.04,
+     "chg_pct": 3.01
+    },
+    "elec": {
+     "close": 2631.29,
+     "chg": 52.53,
+     "chg_pct": 2.04
+    },
+    "fin": {
+     "close": 3229.45,
+     "chg": -18.43,
+     "chg_pct": -0.57
+    },
+    "tsmc": {
+     "close": 2315.0,
+     "chg": 5.0,
+     "chg_pct": 0.22
+    }
+   }
   },
   "tpex": {
    "asof": "2026-12-03",
