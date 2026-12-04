@@ -186,6 +186,7 @@ date,item,first_ok_at,src
 2026-12-04,fut_retail,2026-12-04T16:17:13+08:00,TAIFEX:futContractsDateDown+futDataDown
 2026-12-04,inst_spot,2026-12-04T15:22:10+08:00,TWSE:BFI82U
 2026-12-04,large_traders,2026-12-04T17:32:08+08:00,TAIFEX:largeTraderFutDown（CSV 備援，OpenAPI 尚未更新到目標日）
+2026-12-04,margin,2026-12-04T21:22:08+08:00,TWSE:MI_MARGN
 2026-12-04,opt_inst,2026-12-04T16:17:13+08:00,FinMind:TaiwanOptionInstitutionalInvestors
 2026-12-04,opt_struct,2026-12-04T16:17:13+08:00,TAIFEX:optDataDown+callsAndPutsDateDown
 2026-12-04,pc_ratio,2026-12-04T16:17:13+08:00,derived:txo_oi（排除當日到期）
