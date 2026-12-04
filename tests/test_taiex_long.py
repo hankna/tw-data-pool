@@ -56,3 +56,39 @@ def test_failure_stops_and_empty_month_not_retried():
     n = len(h2.calls)
     history.ensure_taiex_long(h2, st, today, sleep=0)
     assert len(h2.calls) == n + 1                                  # 只有本月會再抓
+
+
+class OddHttp:
+    def __init__(self, resp):
+        self.resp, self.calls = resp, 0
+
+    def json(self, url, params=None):
+        self.calls += 1
+        return self.resp
+
+
+def test_transient_errors_raise_and_are_not_marked_empty():
+    for resp in ({"stat": "系統忙碌中，請稍後再試"}, ["not", "dict"], {"stat": "OK", "data": "oops"}):
+        st = Store(tempfile.mkdtemp())
+        h = OddHttp(resp)
+        done = history.ensure_taiex_long(h, st, dt.date(2005, 3, 10), sleep=0)
+        assert done == [] and h.calls == 1                         # 異常即停手
+        assert history._read_marker(st)["empty"] == set()          # 不得把月份永久標成空
+    # 明確的「無資料」才算空月份
+    st = Store(tempfile.mkdtemp())
+    h = OddHttp({"stat": "很抱歉，沒有符合條件的資料!"})
+    history.ensure_taiex_long(h, st, dt.date(2005, 2, 10), sleep=0)
+    assert history._read_marker(st)["empty"] == {"2005-01"}
+
+
+def test_month_with_daily_row_is_not_considered_filled():
+    st = Store(tempfile.mkdtemp())
+    st.upsert("taiex_long", [{"date": "2005-02-28", "open": 1, "high": 1, "low": 1, "close": 1}])   # 每日追加的單日 K 線
+    months = {"200502": _m(2005, 2, [10, 11]), "200503": _m(2005, 3, [12]), "200501": _m(2005, 1, [9])}
+    h = FakeHttp(months)
+    history.ensure_taiex_long(h, st, dt.date(2005, 3, 10), sleep=0)
+    assert "200502" in h.calls                                     # 該月只有一列，仍要補整月
+    assert len([r for r in st.rows("taiex_long") if r["date"].startswith("2005-02")]) == 3
+    h2 = FakeHttp(months)
+    history.ensure_taiex_long(h2, st, dt.date(2005, 3, 10), sleep=0)
+    assert h2.calls == ["200503"]                                  # 補完後只重抓本月

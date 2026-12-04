@@ -39,7 +39,11 @@ def parse(html: str):
             wv = num(w.rstrip("%"))
             if rank.replace(",", "").isdigit() and re.fullmatch(r"[0-9A-Z]{4,6}", code) and wv is not None:
                 out[code] = {"code": code, "name": name, "weight_pct": wv}
-    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}", sorted(out.values(), key=lambda x: -x["weight_pct"])
+    try:
+        d = dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))      # 字面合格不等於日期有效（例：2026/11/31）
+    except ValueError:
+        raise SourceError(f"期交所權重頁資料日期無效：{m.group(0)}") from None
+    return d.isoformat(), sorted(out.values(), key=lambda x: -x["weight_pct"])
 
 
 def industries(http) -> dict:
@@ -83,7 +87,10 @@ def ensure(http, store, today: dt.date) -> list:
     except (OSError, ValueError):
         tried = None
     cur = read(store)
-    age = (today - dt.date.fromisoformat(cur[0]["date"])).days if cur else 10 ** 6
+    try:
+        age = (today - dt.date.fromisoformat(cur[0]["date"])).days if cur else 10 ** 6
+    except ValueError:                      # 舊檔的日期壞了：視同過期，重抓整份取代
+        age = 10 ** 6
     if age <= REFRESH_DAYS or tried == today.isoformat():
         return []
     done = []

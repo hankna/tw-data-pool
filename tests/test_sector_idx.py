@@ -48,4 +48,20 @@ def test_tsmc_optional_and_parsed():
     row[7] = "-30.00"
     assert twse._tsmc(Ctx([row]), D)["chg_pct"] == -1.28
     assert twse._tsmc(Ctx([]), D) is None                       # 查無當日：略過，不丟錯
+    assert twse._tsmc(Ctx(None), D) is None                     # data: null：略過，不丟 TypeError
+    assert twse._tsmc(Ctx(["bad", None, 5]), D) is None         # 列格式異常：略過
     assert "tsmc" not in _run()[0]["items"]["sector_idx"]["v"]  # 樣本沒有 STOCK_DAY：五個指數照常、少台積電
+
+
+def test_backfill_errors_do_not_abort_run(monkeypatch):
+    # 補抓程序（taiex_long 回補、權重更新）任何例外都不得中止整次 run，既有項目與衍生值照常輸出
+    from pool import history, idx_weights
+
+    def boom(*a, **k):
+        raise OSError("磁碟寫入失敗")
+
+    monkeypatch.setattr(history, "ensure_taiex_long", boom)
+    monkeypatch.setattr(idx_weights, "ensure", lambda *a, **k: (_ for _ in ()).throw(ValueError("日期解析錯誤")))
+    out, st = _run()
+    assert out["items"]["taiex"]["status"] == "ok" and out["items"]["sector_idx"]["status"] == "ok"
+    assert "fi_cost" in out["derived"]

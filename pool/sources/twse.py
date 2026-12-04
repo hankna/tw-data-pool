@@ -117,8 +117,11 @@ def _tsmc(ctx, D):
     except (SourceError, NotYet):
         return None
     roc = f"{D.year - 1911}/{D.month:02d}/{D.day:02d}"
-    for r in j.get("data", []):
-        if r and r[0] == roc and len(r) > 7:
+    data = j.get("data") if isinstance(j, dict) else None
+    if not isinstance(data, list):          # data: null 或格式改版：只是少這一欄，不連累五個類股指數
+        return None
+    for r in data:
+        if isinstance(r, (list, tuple)) and r and r[0] == roc and len(r) > 7:
             close, chg = num(r[6]), num(str(r[7]).replace("+", "").replace(" ", ""))
             if close and chg is not None and close - chg > 0:
                 return {"close": close, "chg": chg, "chg_pct": rnd(chg / (close - chg) * 100)}

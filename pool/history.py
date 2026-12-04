@@ -13,7 +13,7 @@ import io
 import json
 import sys
 from .sources import taifex
-from .util import iso, num, rnd, parse_date
+from .util import SourceError, iso, num, rnd, parse_date
 
 FLOW_MIN, RETAIL_MIN, VIX_MIN = 400, 200, 60      # 序列少於這些列數就回補（VIX 官網只留幾個月，門檻放低）
 COST_MIN_ROWS = 120                              # 成本至少要累算這麼多個交易日才輸出
@@ -139,10 +139,20 @@ def _roc_iso(s: str):
 def taiex_long_month(http, y: int, m: int) -> list:
     """證交所 MI_5MINS_HIST 月檔 → [{date, open, high, low, close}]；該月沒有資料回空串列。"""
     j = http.json(TL_URL, {"date": f"{y}{m:02d}01", "response": "json"})
-    if not isinstance(j, dict) or j.get("stat") not in (None, "OK"):
-        return []
+    if not isinstance(j, dict):
+        raise SourceError("MI_5MINS_HIST 回應不是 JSON 物件")
+    stat = j.get("stat")
+    if stat not in (None, "OK"):
+        if "沒有符合條件" in str(stat):          # 明確的「無資料」才算空月份；其他狀態（暫時性錯誤）一律拋出，下次重試
+            return []
+        raise SourceError(f"MI_5MINS_HIST 狀態異常：{str(stat)[:40]}")
+    data = j.get("data")
+    if data is None:
+        data = []
+    if not isinstance(data, list):
+        raise SourceError("MI_5MINS_HIST data 格式異常")
     out = []
-    for r in j.get("data", []):
+    for r in data:
         d = _roc_iso(r[0]) if r else None
         if d and len(r) >= 5:
             o, h, l, c = (num(x) for x in r[1:5])
@@ -152,15 +162,16 @@ def taiex_long_month(http, y: int, m: int) -> list:
 
 
 def ensure_taiex_long(http, store, today: dt.date, sleep=1.0) -> list:
-    """補齊 taiex_long：本月一定重抓（盤中欄以月檔為準），更早的月份只補還沒有任何一列的，最新的先補。
-    任何一次連線失敗就停手（不重試、不拖長整體執行時間），下次執行再接著補。"""
+    """補齊 taiex_long：本月一定重抓（盤中欄以月檔為準），更早的月份以「月檔成功處理的紀錄」判定是否補齊，
+    不看有沒有任何一天的資料（每日追加會先寫入單日 K 線，不能代表整月已補齊）；最新的先補。
+    任何一次連線失敗或回應異常就停手（不重試、不拖長整體執行時間），下次執行再接著補。"""
     import time
-    have = {r["date"][:7] for r in store.rows("taiex_long")}
-    tried = _read_marker(store)
+    mk = _read_marker(store)
+    cur = f"{today.year}-{today.month:02d}"
     months, y, m = [], today.year, today.month
     while (y, m) >= TL_START:
         key = f"{y}-{m:02d}"
-        if (y, m) == (today.year, today.month) or (key not in have and key not in tried):
+        if key == cur or key not in mk["done"] and key not in mk["empty"]:
             months.append((y, m, key))
         y, m = (y, m - 1) if m > 1 else (y - 1, 12)
     done = []
@@ -172,27 +183,30 @@ def ensure_taiex_long(http, store, today: dt.date, sleep=1.0) -> list:
             break
         if rows:
             store.upsert("taiex_long", rows)
-        elif key != f"{today.year}-{today.month:02d}":
-            tried.add(key)          # 該月確實沒有資料（例如尚未開市的年月），不再重試
+            if key != cur:
+                mk["done"].add(key)
+        elif key != cur:
+            mk["empty"].add(key)          # 明確回報該月沒有資料（例如尚未開市的年月），不再重試
         done.append(f"{key}:{len(rows)}")
         time.sleep(sleep)
-    _write_marker(store, tried)
+    _write_marker(store, mk)
     if done:
         print("[回補] taiex_long " + " ".join(done), file=sys.stderr)
     return done
 
 
-def _read_marker(store) -> set:
+def _read_marker(store) -> dict:
     try:
-        return set(json.loads((store.root / "logs" / "taiex_long.json").read_text("utf-8")).get("empty", []))
-    except (OSError, ValueError):
-        return set()
+        j = json.loads((store.root / "logs" / "taiex_long.json").read_text("utf-8"))
+        return {"empty": set(j.get("empty", [])), "done": set(j.get("done", []))}
+    except (OSError, ValueError, AttributeError):
+        return {"empty": set(), "done": set()}
 
 
-def _write_marker(store, tried: set):
+def _write_marker(store, mk: dict):
     p = store.root / "logs" / "taiex_long.json"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"empty": sorted(tried)}, ensure_ascii=False) + "\n", "utf-8")
+    p.write_text(json.dumps({"empty": sorted(mk["empty"]), "done": sorted(mk["done"])}, ensure_ascii=False) + "\n", "utf-8")
 
 
 # ---------------- 衍生值 ----------------

@@ -149,9 +149,16 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     # 外資期貨估計成本、VIX 一年百分位要長序列：太短就先回補（同一天只試一次，失敗不影響其他項目）
     if items.get("fut_flow", {}).get("status") in DONE or items.get("vix", {}).get("status") in DONE:
         history.ensure(http, store, parse_date(cal["tw_last"]), now.date())
+    # 補抓程序的讀寫與解析錯誤一律隔離：既有項目與衍生值不受影響
     if items.get("taiex", {}).get("status") in DONE:
-        history.ensure_taiex_long(http, store, parse_date(cal["tw_last"]), sleep=getattr(http, "pause", 1.0))
-    idx_weights.ensure(http, store, now.date())
+        try:
+            history.ensure_taiex_long(http, store, parse_date(cal["tw_last"]), sleep=getattr(http, "pause", 1.0))
+        except Exception as e:  # noqa: BLE001
+            print(f"[回補] taiex_long 例外：{type(e).__name__}：{str(e)[:80]}", file=sys.stderr)
+    try:
+        idx_weights.ensure(http, store, now.date())
+    except Exception as e:  # noqa: BLE001
+        print(f"[權重] 例外：{type(e).__name__}：{str(e)[:80]}", file=sys.stderr)
     txd = items.get("tx_day", {})
     settle = txd.get("v", {}).get("settle") if txd.get("status") in DONE and txd.get("asof") == cal["tw_last"] else None
     derived["fi_cost"] = history.fi_cost(store.rows("fut_flow"), cal["tw_last"], settle)

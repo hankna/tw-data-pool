@@ -9,6 +9,18 @@ from pool.util import SourceError
 HTML = (Path(__file__).parent / "fixtures" / "2026-11-20" / "taifex_weights.html").read_text("utf-8")
 
 
+def make_html(n=1000, total=99.0, date="2026/11/30"):
+    """產生 n 檔、權重合計 total% 的權重頁（八格一列＝左右兩檔），用正式門檻驗證，不調降門檻。"""
+    w = [total / n] * n
+    rows = []
+    for i in range(0, n, 2):
+        cells = []
+        for j in (i, i + 1):
+            cells += [str(j + 1), f"{1000 + j}", f"股{j}", f"{w[j]:.6f}%"] if j < n else ["", "", "", ""]
+        rows.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    return f"<html><body><p>資料日期：{date}</p><table>{''.join(rows)}</table></body></html>"
+
+
 def test_parse_sample():
     d, rows = W.parse(HTML)
     assert d == "2026-11-30" and len(rows) == 80
@@ -36,14 +48,15 @@ def test_summary_classes():
 
 
 class FakeHttp:
-    def __init__(self, fail_ind=False, fail_page=False):
+    def __init__(self, fail_ind=False, fail_page=False, html=None):
         self.fail_ind, self.fail_page, self.n = fail_ind, fail_page, 0
+        self.html = html if html is not None else make_html()
 
     def bytes(self, url, params=None, post=None, headers=None):
         self.n += 1
         if self.fail_page:
             raise SourceError("斷線")
-        return HTML.encode("utf-8")
+        return self.html.encode("utf-8")
 
     def json(self, url, params=None, headers=None):
         if self.fail_ind:
@@ -51,18 +64,16 @@ class FakeHttp:
         return [{"公司代號": "2330", "產業別": "24"}, {"公司代號": "2454", "產業別": "24"}]
 
 
-def test_ensure_weekly_and_failure_isolated(monkeypatch):
-    monkeypatch.setattr(W, "MIN_ROWS", 50)                      # 樣本只有 80 檔
-    monkeypatch.setattr(W, "SUM_RANGE", (0.0, 100.5))
+def test_ensure_weekly_and_failure_isolated():
     st = Store(tempfile.mkdtemp())
     h = FakeHttp()
     assert W.ensure(h, st, dt.date(2026, 12, 3))
     rows = W.read(st)
-    assert len(rows) == 80 and rows[0]["code"] == "2330" and rows[0]["industry"] == "24" and rows[5]["industry"] == ""
+    assert len(rows) == 1000 and rows[0]["code"] == "1000" and rows[0]["industry"] == "" and rows[5]["industry"] == ""
     n = h.n
     assert W.ensure(h, st, dt.date(2026, 12, 4)) == [] and h.n == n          # 7 天內不重抓
     assert W.ensure(h, st, dt.date(2026, 12, 8)) != [] and h.n == n + 1       # 超過 7 天重抓（整份取代）
-    assert len(W.read(st)) == 80
+    assert len(W.read(st)) == 1000
 
 
 def test_failure_keeps_old_and_tries_once_per_day():
@@ -72,9 +83,39 @@ def test_failure_keeps_old_and_tries_once_per_day():
     assert W.ensure(h, st, dt.date(2026, 12, 3)) == [] and h.n == 1           # 同一天只試一次
 
 
-def test_industry_failure_still_writes(monkeypatch):
-    monkeypatch.setattr(W, "MIN_ROWS", 50)
-    monkeypatch.setattr(W, "SUM_RANGE", (0.0, 100.5))
+def test_industry_failure_still_writes():
     st = Store(tempfile.mkdtemp())
     assert W.ensure(FakeHttp(fail_ind=True), st, dt.date(2026, 12, 3))
     assert all(r["industry"] == "" for r in W.read(st))
+
+
+def test_formal_thresholds_reject_bad_tables():
+    # 正式門檻：至少 800 檔、合計 95～100.5%；不合格一律拒絕更新、保留舊檔
+    for html in (make_html(n=700, total=99.0),      # 檔數不足
+                 make_html(n=1000, total=94.0),     # 合計太低
+                 make_html(n=1000, total=101.0)):   # 合計太高
+        st = Store(tempfile.mkdtemp())
+        assert W.ensure(FakeHttp(html=html), st, dt.date(2026, 12, 3)) == []
+        assert W.read(st) == []
+    st = Store(tempfile.mkdtemp())
+    assert W.ensure(FakeHttp(html=make_html(n=1000, total=95.0)), st, dt.date(2026, 12, 3))    # 邊界合格
+    assert W.ensure(FakeHttp(html=make_html(n=1000, total=100.5)), Store(tempfile.mkdtemp()), dt.date(2026, 12, 3))
+
+
+def test_invalid_calendar_date_rejected():
+    for bad in ("2026/11/31", "2026/13/01", "2026/02/30"):
+        try:
+            W.parse(make_html(n=10, total=99.0, date=bad))
+        except SourceError:
+            continue
+        raise AssertionError(f"應拒絕無效日期 {bad}")
+    st = Store(tempfile.mkdtemp())
+    assert W.ensure(FakeHttp(html=make_html(date="2026/11/31")), st, dt.date(2026, 12, 3)) == []
+    assert W.read(st) == []
+
+
+def test_corrupt_stored_date_triggers_refresh():
+    st = Store(tempfile.mkdtemp())
+    W.write(st, "2026-11-31", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
+    assert W.ensure(FakeHttp(), st, dt.date(2026, 12, 3))             # 舊檔日期壞掉：視為過期、整份取代
+    assert W.read(st)[0]["date"] == "2026-11-30"
