@@ -122,6 +122,7 @@ def _oi_reference(ctx, d: str):
 
 REG = {
     "taiex": {"FinMind": finmind.taiex, "TWSE": twse.taiex},
+    "sector_idx": {"TWSE": twse.sector_idx},
     "tpex": {"FinMind": finmind.tpex, "TPEx": tpex.tpex},
     "inst_spot": {"TWSE": twse.inst_spot, "FinMind": finmind.inst_spot},
     "fut_inst": {"TAIFEX": taifex.fut_inst, "FinMind": finmind.fut_inst},

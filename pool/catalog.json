@@ -42,6 +42,19 @@
    },
    "note": "不得使用證交所 MI_5MINS、MI_5MINS_INDEX 兩個端點（既有規定）；MI_5MINS_HIST 為歷史開高低收，既有程式已在用，可用。"
   },
+  "sector_idx": {
+   "group": "tw_close",
+   "due": "14:10",
+   "sources": [
+    "TWSE:MI_INDEX(type=IND)"
+   ],
+   "fields": {
+    "<fin|elec|xfe|xf|xe>.close": "點",
+    "<fin|elec|xfe|xf|xe>.chg": "點",
+    "<fin|elec|xfe|xf|xe>.chg_pct": "%"
+   },
+   "note": "fin＝金融保險類、elec＝電子工業類、xfe＝未含金融電子、xf＝未含金融、xe＝未含電子；與 taiex 同一份 MI_INDEX 回應。"
+  },
   "tpex": {
    "group": "tw_close",
    "due": "14:30",
@@ -446,6 +459,30 @@
     "opt_struct",
     "fut_flow",
     "fut_retail"
+   ],
+   "allow_prev": [
+    "margin"
+   ]
+  },
+  "dialog": {
+   "report": "每日盤勢對話 19:07",
+   "tw": "today",
+   "night": "none",
+   "need": [
+    "taiex",
+    "sector_idx",
+    "inst_spot",
+    "fut_inst",
+    "fut_flow",
+    "fut_retail",
+    "opt_inst",
+    "tx_day",
+    "txo_oi",
+    "pc_ratio",
+    "large_traders",
+    "vix",
+    "opt_struct",
+    "margin"
    ],
    "allow_prev": [
     "margin"

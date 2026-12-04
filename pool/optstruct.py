@@ -473,7 +473,49 @@ def calc(cur, prev, inst_rows, d: dt.date, prev_day, days, vix_rows, taiex_rows)
         res["unreliable"] = "vix_suspect"
     vol["iv_resid"] = res
     vol["weekly"] = weekly_pair(cur, d, days)
-    return {"spec": SPEC, "flow": flow(inst_rows, d, prev_day), "oi": oi_change(cur, prev, d), "vol": vol}
+    return {"spec": SPEC, "flow": flow(inst_rows, d, prev_day), "oi": oi_change(cur, prev, d), "vol": vol,
+            "chain": chain_block(cur, d)}
+
+
+CHAIN_BAND = 0.15       # chain.rows 只留遠期價上下 15% 的履約價（結算價用於曲線與隱含波動率）
+
+
+def _k(x):
+    return int(x) if x == int(x) else x
+
+
+def chain_series(rows, contract: str, exp: dt.date) -> dict:
+    """單一契約的逐履約價鏈：rows＝[履約價, 買權結算價, 賣權結算價, 買權未平倉, 賣權未平倉]（遠期價 ±15% 內），
+    oi_full＝[履約價, 買權未平倉, 賣權未平倉]（全部履約價、不含價格；結算攻防算給付要用完整未平倉，不得用截短的）。
+    遠期價以買賣權平價反推，反推不出來時 F 為 None、rows 為空，oi_full 照給。"""
+    by = {}
+    for r in rows:
+        if r["contract"] == contract:
+            e = by.setdefault(r["strike"], {"call": None, "put": None, "coi": 0, "poi": 0})
+            e[r["cp"]] = r["settle"]
+            e["coi" if r["cp"] == "call" else "poi"] = r["oi"] or 0
+    F, _ = parity_forward(chain_of(rows, contract))
+    ks = sorted(by)
+    near = [k for k in ks if F is not None and abs(k - F) <= CHAIN_BAND * F]
+    return {"contract": contract, "exp": iso(exp), "F": rnd(F, 1) if F is not None else None,
+            "rows": [[_k(k), by[k]["call"], by[k]["put"], by[k]["coi"], by[k]["poi"]] for k in near],
+            "oi_full": [[_k(k), by[k]["coi"], by[k]["poi"]] for k in ks]}
+
+
+def chain_block(rows, d: dt.date) -> dict:
+    """三個序列：anchor＝最近一檔還沒到期的月選（不論剩幾天）、next＝其後的月選、weekly＝最近一檔還沒到期的週選。
+    與 pick_series 的 front、month 不同：month 在到期前 5 個交易日就換到次月，結算前一天會剛好沒有當月月選。"""
+    exps = {}
+    for r in rows:
+        c = str(r["contract"]).strip()
+        if r["exp"] is not None and r["exp"] > d and "/" not in c:
+            exps[c] = r["exp"]
+    order = sorted(exps, key=lambda c: (exps[c], c))
+    monthly = [c for c in order if len(c) == 6]
+    weekly = [c for c in order if len(c) > 6]
+    pick = {"anchor": monthly[0] if monthly else None, "next": monthly[1] if len(monthly) > 1 else None,
+            "weekly": weekly[0] if weekly else None}
+    return {k: (chain_series(rows, c, exps[c]) if c else None) for k, c in pick.items()}
 
 
 def series_row(asof: str, v: dict) -> dict:

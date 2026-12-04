@@ -15,6 +15,7 @@ ALLOWED = {
     "www.tpex.org.tw",
     "openapi.taifex.com.tw",
     "www.taifex.com.tw",
+    "openapi.twse.com.tw",    # 證交所 OpenAPI：上市公司產業別（權值表分金融、電子用）
     "rate.bot.com.tw",
     "home.treasury.gov",      # 美國財政部：公債殖利率曲線
     "cdn-api.cboe.com",       # Cboe：VIX 每日歷史檔

@@ -9,7 +9,7 @@ import datetime as dt
 import sys
 import time
 from pathlib import Path
-from . import calendar as cal_mod, digest as dg, history
+from . import calendar as cal_mod, digest as dg, history, idx_weights
 from .derive import derive
 from .optstruct import series_row as _opt_row
 from .http import Http
@@ -43,6 +43,17 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str):
     if (e := g("taiex")):
         v = e["v"]
         store.upsert("taiex_daily", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"], "turnover_bn": v["turnover_bn"]}])
+        if None not in (v["open"], v["high"], v["low"]):
+            try:                        # 新增序列的讀寫失敗不得中止其他序列
+                store.upsert("taiex_long", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"]}])
+            except Exception as ex:  # noqa: BLE001
+                print(f"[序列] taiex_long 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+    if (e := g("sector_idx")):
+        try:
+            store.upsert("sector_daily", [{"date": e["asof"], **{f"{k}_{f}": x[src] for k, x in e["v"].items()
+                                                                  for f, src in (("close", "close"), ("pct", "chg_pct"))}}])
+        except Exception as ex:  # noqa: BLE001
+            print(f"[序列] sector_daily 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (e := g("inst_spot")):
         v = e["v"]
         store.upsert("inst_daily", [{"date": e["asof"], "foreign_bn": v["foreign_bn"], "trust_bn": v["trust_bn"], "dealer_bn": v["dealer_bn"], "total_bn": v["total_bn"]}])
@@ -144,6 +155,16 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     # 外資期貨估計成本、VIX 一年百分位要長序列：太短就先回補（同一天只試一次，失敗不影響其他項目）
     if items.get("fut_flow", {}).get("status") in DONE or items.get("vix", {}).get("status") in DONE:
         history.ensure(http, store, parse_date(cal["tw_last"]), now.date())
+    # 補抓程序的讀寫與解析錯誤一律隔離：既有項目與衍生值不受影響
+    if items.get("taiex", {}).get("status") in DONE:
+        try:
+            history.ensure_taiex_long(http, store, parse_date(cal["tw_last"]), sleep=getattr(http, "pause", 1.0))
+        except Exception as e:  # noqa: BLE001
+            print(f"[回補] taiex_long 例外：{type(e).__name__}：{str(e)[:80]}", file=sys.stderr)
+    try:
+        idx_weights.ensure(http, store, now.date())
+    except Exception as e:  # noqa: BLE001
+        print(f"[權重] 例外：{type(e).__name__}：{str(e)[:80]}", file=sys.stderr)
     txd = items.get("tx_day", {})
     settle = txd.get("v", {}).get("settle") if txd.get("status") in DONE and txd.get("asof") == cal["tw_last"] else None
     derived["fi_cost"] = history.fi_cost(store.rows("fut_flow"), cal["tw_last"], settle)

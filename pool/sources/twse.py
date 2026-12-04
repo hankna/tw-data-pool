@@ -82,3 +82,47 @@ def margin(ctx):
     today, prev = num(money[5]), num(money[4])   # 仟元 → ÷1e5 得億元
     return {"balance_bn": rnd(today / 1e5), "chg_bn": rnd((today - prev) / 1e5),
             "short_balance": int(num(short[5])), "short_chg": int(num(short[5]) - num(short[4]))}, D
+
+
+SECTOR_ROWS = {   # MI_INDEX（type=IND）價格指數表的列名 → 欄位前綴
+    "金融保險類指數": "fin", "電子工業類指數": "elec", "未含金融電子指數": "xfe",
+    "未含金融指數": "xf", "未含電子指數": "xe",
+}
+
+
+def sector_idx(ctx):
+    """類股與排除型指數（金融、電子、未含金融電子、未含金融、未含電子）收盤與漲跌幅。
+    與 taiex() 同一份 MI_INDEX 回應，列名完全相符才採用（報酬指數表的列名帶「報酬」，不會誤中）。"""
+    D = ctx.d("tw_last")
+    j = _day(ctx, "afterTrading/MI_INDEX", {"date": ymd(D), "type": "IND"}, D)
+    got = {}
+    for t in j.get("tables", []):
+        for r in t.get("data", []):
+            k = SECTOR_ROWS.get(r[0]) if r else None
+            if k and k not in got:
+                sign = -1 if "-" in str(r[2]) else 1
+                got[k] = {"close": num(r[1]), "chg": sign * num(r[3]), "chg_pct": sign * abs(num(r[4]))}
+    miss = [n for n, k in SECTOR_ROWS.items() if k not in got]
+    if miss:
+        raise SourceError("MI_INDEX 找不到指數列：" + "、".join(miss))
+    t = _tsmc(ctx, D)         # 台積電收盤與漲跌：補充項，取不到只是少這一欄，不讓整個項目失敗
+    if t:
+        got["tsmc"] = t
+    return got, D
+
+
+def _tsmc(ctx, D):
+    try:
+        j = _get(ctx, "afterTrading/STOCK_DAY", {"date": ymd(D), "stockNo": "2330", "response": "json"})
+    except (SourceError, NotYet):
+        return None
+    roc = f"{D.year - 1911}/{D.month:02d}/{D.day:02d}"
+    data = j.get("data") if isinstance(j, dict) else None
+    if not isinstance(data, list):          # data: null 或格式改版：只是少這一欄，不連累五個類股指數
+        return None
+    for r in data:
+        if isinstance(r, (list, tuple)) and r and r[0] == roc and len(r) > 7:
+            close, chg = num(r[6]), num(str(r[7]).replace("+", "").replace(" ", ""))
+            if close and chg is not None and close - chg > 0:
+                return {"close": close, "chg": chg, "chg_pct": rnd(chg / (close - chg) * 100)}
+    return None
