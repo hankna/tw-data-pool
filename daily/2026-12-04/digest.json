@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-05T05:12:08+08:00",
- "snapshot_id": "44760086",
+ "generated_at": "2026-12-05T05:31:55+08:00",
+ "snapshot_id": "f20cbc0b",
  "calendar": {
   "tw_last": "2026-12-04",
   "tw_prev": "2026-12-03",
@@ -7552,92 +7552,33 @@
    "label": "臺灣銀行牌告即期匯率"
   },
   "tx_night": {
-   "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-04",
-    "v": {
-     "trading_date": "2026-12-04",
-     "session": "12/03 15:00～12/04 05:00",
-     "contract": "202612",
-     "open": 41990.0,
-     "high": 42440.0,
-     "low": 41033.0,
-     "close": 42261.0,
-     "chg": 239.0,
-     "chg_pct": 0.57,
-     "volume": 54399
-    },
-    "src": "TAIFEX:futDataDown"
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "TAIFEX:futDataDown",
+   "v": {
+    "trading_date": "2026-12-07",
+    "session": "12/04 15:00～12/05 05:00",
+    "contract": "202612",
+    "open": 40734.0,
+    "high": 41176.0,
+    "low": 40368.0,
+    "close": 40698.0,
+    "chg": 16.0,
+    "chg_pct": 0.04,
+    "volume": 49789
    }
   },
   "us_index": {
    "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-03",
-    "v": {
-     "^GSPC": {
-      "close": 7405.98,
-      "chg_pct": 0.06
-     },
-     "^IXIC": {
-      "close": 24773.02,
-      "chg_pct": 0.34
-     },
-     "^DJI": {
-      "close": 51156.87,
-      "chg_pct": -0.2
-     },
-     "^SOX": {
-      "close": 10002.29,
-      "chg_pct": 3.9
-     }
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": null
   },
   "us_stock": {
    "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-03",
-    "v": {
-     "NVDA": {
-      "close": 150.57,
-      "chg_pct": -0.76
-     },
-     "TSM": {
-      "close": 376.05,
-      "chg_pct": 1.47
-     },
-     "AMD": {
-      "close": 490.43,
-      "chg_pct": 7.14
-     },
-     "AVGO": {
-      "close": 344.08,
-      "chg_pct": 1.09
-     },
-     "MU": {
-      "close": 761.1,
-      "chg_pct": 5.78
-     }
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": null
   },
   "us_vix": {
    "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-03",
-    "v": {
-     "close": 18.46,
-     "chg": 0.08
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": null
   },
   "us_yield": {
    "asof": "2026-12-04",
@@ -7716,9 +7657,6 @@
   "bad": [],
   "clock_late": false,
   "token": "valid",
-  "notes": [
-   "taiex 修訂（rev 1）",
-   "inst_spot 修訂（rev 1）"
-  ]
+  "notes": []
  }
 }
