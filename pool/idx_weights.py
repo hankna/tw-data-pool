@@ -8,6 +8,8 @@
 from __future__ import annotations
 import csv
 import os
+import tempfile
+from pathlib import Path
 import datetime as dt
 import json
 import re
@@ -95,8 +97,12 @@ def ensure(http, store, today: dt.date) -> list:
         tried = None
     cur = read(store)
     try:
-        age = (today - dt.date.fromisoformat(cur[0]["date"])).days if cur else 10 ** 6
-    except (ValueError, KeyError, TypeError, IndexError, AttributeError):    # 缺欄、空值或無效日期：視同過期，重抓整份取代
+        # 檢查每一列的日期（不只首列）：任何一列缺欄、空值或無效日期，整份視同過期，重抓整份取代
+        ds = [dt.date.fromisoformat(r["date"]) for r in cur]
+        age = (today - ds[0]).days if ds else 10 ** 6
+        if len(set(ds)) > 1:
+            age = 10 ** 6
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         age = 10 ** 6
     if age <= REFRESH_DAYS or tried == today.isoformat():
         return []
@@ -116,9 +122,11 @@ def ensure(http, store, today: dt.date) -> list:
 def write(store, d: str, rows: list):
     p = store.root / "series" / "idx_weights.csv"
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")           # 先寫同目錄暫存檔，再原子替換：寫到一半失敗時讀者仍看到完整舊檔
+    # 每次寫入在同目錄建立獨立暫存檔（並行更新不共用路徑），寫完再原子替換；只清理這次自己建立的檔案
+    fd, name = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=p.parent)
+    tmp = Path(name)
     try:
-        with open(tmp, "w", encoding="utf-8", newline="") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             w = csv.DictWriter(f, fieldnames=COLS, lineterminator="\n")
             w.writeheader()
             w.writerows({"date": d, **r} for r in rows)

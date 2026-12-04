@@ -133,7 +133,7 @@ def _roc_iso(s: str):
     try:
         y, m, d = (int(x) for x in str(s).strip().split("/"))
         return dt.date(y + 1911, m, d).isoformat()
-    except ValueError:
+    except (ValueError, TypeError, AttributeError):
         return None
 
 
@@ -150,15 +150,18 @@ def taiex_long_month(http, y: int, m: int) -> list:
     data = j.get("data")
     if not isinstance(data, list) or not data:
         raise SourceError("MI_5MINS_HIST 缺資料欄或為空")                       # stat 正常卻沒資料：不能當成空月份
-    out = []
+    out, want = [], f"{y}-{m:02d}"
     for r in data:
-        d = _roc_iso(r[0]) if r else None
-        if d and len(r) >= 5:
-            o, h, l, c = (num(x) for x in r[1:5])
-            if None not in (o, h, l, c):
-                out.append({"date": d, "open": o, "high": h, "low": l, "close": c})
+        if not isinstance(r, (list, tuple)) or len(r) < 5:      # 先檢查列型別與欄位數，再取值
+            continue
+        d = _roc_iso(r[0])
+        if not d or not d.startswith(want):                     # 交易日必須屬於請求的年月（來源把別月資料回給這個月不能收）
+            continue
+        o, h, l, c = (num(x) for x in r[1:5])
+        if None not in (o, h, l, c):
+            out.append({"date": d, "open": o, "high": h, "low": l, "close": c})
     if not out:
-        raise SourceError("MI_5MINS_HIST 資料列全數無效")                      # 整月無效列：拋出，不標空月
+        raise SourceError(f"MI_5MINS_HIST {want} 沒有屬於該月的有效資料列")   # 整批沒有當月有效列：拋出，不標空月也不標完成
     return out
 
 

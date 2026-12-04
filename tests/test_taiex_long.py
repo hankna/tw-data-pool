@@ -120,3 +120,26 @@ def test_old_marker_empty_is_cleared_on_migration():
     history.ensure_taiex_long(h, st, dt.date(2005, 2, 10), sleep=0)
     assert h.calls == ["200502", "200501"]                                  # 被舊版誤標空的 2005-01 會重抓
     assert json.loads(p.read_text("utf-8"))["v"] == history.MARKER_V
+
+
+def test_month_parse_raises_source_error_directly_for_bad_rows():
+    # 直接呼叫 taiex_long_month：例外型別必須是 SourceError（回補函式會吞掉所有例外，無法分辨）
+    import pytest
+    for data in ([123], [{"date": "115/12/01"}], [None], ["x"], [["115/12/01", "1"]], [["bad", "1", "2", "3", "4"]]):
+        with pytest.raises(SourceError):
+            history.taiex_long_month(OddHttp({"stat": "OK", "data": data}), 2026, 12)
+    ok = history.taiex_long_month(OddHttp({"stat": "OK", "data": [123, ["115/12/01", "1", "2", "0.5", "1.5"]]}), 2026, 12)
+    assert len(ok) == 1 and ok[0]["date"] == "2026-12-01"          # 壞列略過、好列保留
+
+
+def test_rows_outside_requested_month_rejected():
+    import pytest
+    feb = _m(2005, 2, [10, 11])
+    with pytest.raises(SourceError):                               # 請求一月，來源回二月
+        history.taiex_long_month(OddHttp({"stat": "OK", "data": feb}), 2005, 1)
+    mixed = history.taiex_long_month(OddHttp({"stat": "OK", "data": feb + _m(2005, 1, [9])}), 2005, 1)
+    assert [r["date"][:7] for r in mixed] == ["2005-01"]           # 只收當月列
+    st = Store(tempfile.mkdtemp())
+    h = FakeHttp({"200501": feb})                                  # 一月被回成二月資料
+    history.ensure_taiex_long(h, st, dt.date(2005, 1, 20), sleep=0)
+    assert st.rows("taiex_long") == [] and history._read_marker(st) == {"empty": set(), "done": set()}

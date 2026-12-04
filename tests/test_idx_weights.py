@@ -155,3 +155,37 @@ def test_write_is_atomic_and_keeps_old_file_on_failure(monkeypatch):
     rows = W.read(st)
     assert rows[0]["code"] == "2330" and rows[0]["date"] == "2026-11-23"      # 讀者仍看到完整舊檔
     assert not list((st.root / "series").glob("*.tmp"))                       # 暫存檔已清掉
+
+
+def test_any_row_with_bad_date_makes_file_stale():
+    for bad in ("", "2026-11-31", "garbage"):
+        st = Store(tempfile.mkdtemp())
+        W.write(st, "2026-12-01", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""},
+                                   {"code": "2317", "name": "b", "weight_pct": 1.0, "industry": ""}])
+        p = st.root / "series" / "idx_weights.csv"
+        lines = p.read_text("utf-8").splitlines()
+        lines[2] = lines[2].replace("2026-12-01", bad, 1)                  # 首列有效、後續列壞掉
+        p.write_text("\n".join(lines) + "\n", "utf-8")
+        h = FakeHttp()
+        assert W.ensure(h, st, dt.date(2026, 12, 3)) and h.n == 1          # 首列仍在七天內，仍要重抓
+        assert W.read(st)[0]["date"] == "2026-11-30"
+
+
+def test_each_write_uses_its_own_temp_file(monkeypatch):
+    import tempfile as tf
+    names = []
+    real = tf.mkstemp
+
+    def spy(*a, **k):
+        fd, name = real(*a, **k)
+        names.append(name)
+        return fd, name
+
+    monkeypatch.setattr(W.tempfile, "mkstemp", spy)
+    st = Store(tempfile.mkdtemp())
+    rows = [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}]
+    W.write(st, "2026-11-30", rows)
+    W.write(st, "2026-12-01", rows)
+    assert len(names) == 2 and names[0] != names[1]
+    assert str(st.root / "series") == str(__import__("pathlib").Path(names[0]).parent)   # 暫存檔在目的目錄
+    assert not list((st.root / "series").glob("*.tmp"))
