@@ -92,7 +92,8 @@ def ensure(http, store, today: dt.date) -> list:
     """資料超過 REFRESH_DAYS 天、且今天還沒試過才重抓；失敗只印日誌。回傳做了什麼。"""
     marker = store.root / "logs" / "idx_weights.json"
     try:
-        tried = json.loads(marker.read_text("utf-8")).get("tried")
+        mk = json.loads(marker.read_text("utf-8"))
+        tried = mk.get("tried") if isinstance(mk, dict) else None     # null、陣列等合法 JSON：視為沒有更新標記
     except (OSError, ValueError):
         tried = None
     cur = read(store)

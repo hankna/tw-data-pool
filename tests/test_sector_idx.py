@@ -80,3 +80,19 @@ def test_series_write_failure_does_not_abort_run(monkeypatch):
     out, st = _run()
     assert out["items"]["taiex"]["status"] == "ok"
     assert len(st.rows("taiex_daily")) >= 1
+
+
+def test_abnormal_tsmc_is_dropped_but_five_indexes_kept():
+    from pool import validate
+    base = {k: {"close": 100.0, "chg_pct": 1.0} for k in ("fin", "elec", "xfe", "xf", "xe")}
+    v = dict(base, tsmc={"close": 2000.0, "chg": 300.0, "chg_pct": 15.0})
+    validate.check("sector_idx", v, {})
+    assert "tsmc" not in v and set(v) == set(base)                 # 台積電異常只略過該欄
+    ok = dict(base, tsmc={"close": 2000.0, "chg": 10.0, "chg_pct": 0.5})
+    validate.check("sector_idx", ok, {})
+    assert "tsmc" in ok
+    bad = dict(base, fin={"close": 100.0, "chg_pct": 20.0})
+    import pytest
+    from pool.util import SourceError
+    with pytest.raises(SourceError):                               # 必填指數異常仍拒絕
+        validate.check("sector_idx", bad, {})

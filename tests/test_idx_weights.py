@@ -189,3 +189,12 @@ def test_each_write_uses_its_own_temp_file(monkeypatch):
     assert len(names) == 2 and names[0] != names[1]
     assert str(st.root / "series") == str(__import__("pathlib").Path(names[0]).parent)   # 暫存檔在目的目錄
     assert not list((st.root / "series").glob("*.tmp"))
+
+
+def test_marker_json_null_or_list_is_treated_as_missing():
+    for text in ("null", "[]", "5", '"x"'):
+        st = Store(tempfile.mkdtemp())
+        (st.root / "logs").mkdir(parents=True, exist_ok=True)
+        (st.root / "logs" / "idx_weights.json").write_text(text, "utf-8")
+        W.write(st, "2026-11-31", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
+        assert W.ensure(FakeHttp(), st, dt.date(2026, 12, 3))     # 不因標記型別拋 AttributeError，照常重抓

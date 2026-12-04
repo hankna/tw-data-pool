@@ -133,7 +133,7 @@ def _roc_iso(s: str):
     try:
         y, m, d = (int(x) for x in str(s).strip().split("/"))
         return dt.date(y + 1911, m, d).isoformat()
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, OverflowError):
         return None
 
 

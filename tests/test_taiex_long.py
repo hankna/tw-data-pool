@@ -143,3 +143,13 @@ def test_rows_outside_requested_month_rejected():
     h = FakeHttp({"200501": feb})                                  # 一月被回成二月資料
     history.ensure_taiex_long(h, st, dt.date(2005, 1, 20), sleep=0)
     assert st.rows("taiex_long") == [] and history._read_marker(st) == {"empty": set(), "done": set()}
+
+
+def test_roc_year_overflow_is_bad_row_not_crash():
+    import pytest
+    big = ["2147483648/12/01", "1", "2", "0.5", "1.5"]
+    good = ["115/12/01", "1", "2", "0.5", "1.5"]
+    with pytest.raises(SourceError):                               # 全是溢位壞列：依約丟 SourceError
+        history.taiex_long_month(OddHttp({"stat": "OK", "data": [big]}), 2026, 12)
+    ok = history.taiex_long_month(OddHttp({"stat": "OK", "data": [big, good]}), 2026, 12)
+    assert [r["date"] for r in ok] == ["2026-12-01"]               # 混有好列：壞列略過
