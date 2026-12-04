@@ -119,3 +119,39 @@ def test_corrupt_stored_date_triggers_refresh():
     W.write(st, "2026-11-31", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
     assert W.ensure(FakeHttp(), st, dt.date(2026, 12, 3))             # 舊檔日期壞掉：視為過期、整份取代
     assert W.read(st)[0]["date"] == "2026-11-30"
+
+
+def test_stored_csv_without_date_column_is_stale():
+    st = Store(tempfile.mkdtemp())
+    p = st.root / "series" / "idx_weights.csv"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("code,name,weight_pct,industry\n2330,a,1.0,\n", "utf-8")     # 缺 date 欄
+    assert W.ensure(FakeHttp(), st, dt.date(2026, 12, 3))
+    assert W.read(st)[0]["date"] == "2026-11-30"
+
+
+def test_decimal_sum_keeps_exact_boundary():
+    # 1,000 檔 × 0.095% 剛好 95.0%：浮點逐項加總會略低於門檻，十進位加總才不誤拒
+    rows = [{"weight_pct": 0.095} for _ in range(1000)]
+    assert W._dsum(rows) == W.Decimal("95.000")
+    st = Store(tempfile.mkdtemp())
+    assert W.ensure(FakeHttp(html=make_html(n=1000, total=95.0)), st, dt.date(2026, 12, 3))
+
+
+def test_write_is_atomic_and_keeps_old_file_on_failure(monkeypatch):
+    st = Store(tempfile.mkdtemp())
+    old = [{"code": "2330", "name": "舊", "weight_pct": 50.0, "industry": "24"}]
+    W.write(st, "2026-11-23", old)
+    import os
+
+    def boom(src, dst):
+        raise OSError("磁碟已滿")
+
+    monkeypatch.setattr(os, "replace", boom)
+    try:
+        W.write(st, "2026-11-30", [{"code": "9999", "name": "新", "weight_pct": 1.0, "industry": ""}])
+    except OSError:
+        pass
+    rows = W.read(st)
+    assert rows[0]["code"] == "2330" and rows[0]["date"] == "2026-11-23"      # 讀者仍看到完整舊檔
+    assert not list((st.root / "series").glob("*.tmp"))                       # 暫存檔已清掉

@@ -92,3 +92,31 @@ def test_month_with_daily_row_is_not_considered_filled():
     h2 = FakeHttp(months)
     history.ensure_taiex_long(h2, st, dt.date(2005, 3, 10), sleep=0)
     assert h2.calls == ["200503"]                                  # 補完後只重抓本月
+
+
+def test_missing_stat_or_data_or_all_invalid_rows_raise_not_empty():
+    bad_resps = [
+        {"data": _m(2005, 1, [1])},                                  # 缺 stat
+        {"stat": "OK"},                                              # 缺 data
+        {"stat": "OK", "data": None},                                # data 為 null
+        {"stat": "OK", "data": []},                                  # 空陣列
+        {"stat": "OK", "data": [["bad", "x", "x", "x", "x"]]},       # 資料列全數無效
+    ]
+    for resp in bad_resps:
+        st = Store(tempfile.mkdtemp())
+        h = OddHttp(resp)
+        assert history.ensure_taiex_long(h, st, dt.date(2005, 2, 10), sleep=0) == []
+        assert history._read_marker(st)["empty"] == set()
+
+
+def test_old_marker_empty_is_cleared_on_migration():
+    import json
+    st = Store(tempfile.mkdtemp())
+    p = st.root / "logs" / "taiex_long.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"empty": ["2005-01", "2005-02"]}), "utf-8")     # 舊版標記：沒有版本欄
+    assert history._read_marker(st)["empty"] == set()                       # 遷移：清除，重新驗證
+    h = FakeHttp({"200502": _m(2005, 2, [1]), "200501": _m(2005, 1, [2])})
+    history.ensure_taiex_long(h, st, dt.date(2005, 2, 10), sleep=0)
+    assert h.calls == ["200502", "200501"]                                  # 被舊版誤標空的 2005-01 會重抓
+    assert json.loads(p.read_text("utf-8"))["v"] == history.MARKER_V

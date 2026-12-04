@@ -65,3 +65,18 @@ def test_backfill_errors_do_not_abort_run(monkeypatch):
     out, st = _run()
     assert out["items"]["taiex"]["status"] == "ok" and out["items"]["sector_idx"]["status"] == "ok"
     assert "fi_cost" in out["derived"]
+
+
+def test_series_write_failure_does_not_abort_run(monkeypatch):
+    # 新增序列（taiex_long、sector_daily）的每日寫入失敗，其他序列與項目照常更新
+    orig = Store.upsert
+
+    def flaky(self, name, rows):
+        if name in ("taiex_long", "sector_daily"):
+            raise OSError("寫入失敗")
+        return orig(self, name, rows)
+
+    monkeypatch.setattr(Store, "upsert", flaky)
+    out, st = _run()
+    assert out["items"]["taiex"]["status"] == "ok"
+    assert len(st.rows("taiex_daily")) >= 1

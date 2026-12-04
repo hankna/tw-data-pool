@@ -7,10 +7,12 @@
 """
 from __future__ import annotations
 import csv
+import os
 import datetime as dt
 import json
 import re
 import sys
+from decimal import Decimal
 from .util import SourceError, num
 
 URL = "https://www.taifex.com.tw/cht/9/futuresQADetail"
@@ -46,6 +48,11 @@ def parse(html: str):
     return d.isoformat(), sorted(out.values(), key=lambda x: -x["weight_pct"])
 
 
+def _dsum(rows) -> Decimal:
+    """權重以十進位加總（浮點逐項加總會讓剛好落在門檻的合法資料誤差到門檻外）。"""
+    return sum((Decimal(repr(r["weight_pct"])) for r in rows), Decimal(0))
+
+
 def industries(http) -> dict:
     j = http.json(IND_URL)
     return {str(r["公司代號"]).strip(): str(r["產業別"]).strip() for r in j if r.get("公司代號") and r.get("產業別")}
@@ -54,8 +61,8 @@ def industries(http) -> dict:
 def fetch(http, check_total=True):
     raw = http.bytes(URL).decode("utf-8", "ignore")
     d, rows = parse(raw)
-    total = sum(r["weight_pct"] for r in rows)
-    if check_total and (len(rows) < MIN_ROWS or not SUM_RANGE[0] <= total <= SUM_RANGE[1]):
+    total = _dsum(rows)
+    if check_total and (len(rows) < MIN_ROWS or not Decimal(str(SUM_RANGE[0])) <= total <= Decimal(str(SUM_RANGE[1]))):
         raise SourceError(f"期交所權重表異常（{len(rows)} 檔、合計 {total:.2f}%）")
     try:
         ind = industries(http)
@@ -89,7 +96,7 @@ def ensure(http, store, today: dt.date) -> list:
     cur = read(store)
     try:
         age = (today - dt.date.fromisoformat(cur[0]["date"])).days if cur else 10 ** 6
-    except ValueError:                      # 舊檔的日期壞了：視同過期，重抓整份取代
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):    # 缺欄、空值或無效日期：視同過期，重抓整份取代
         age = 10 ** 6
     if age <= REFRESH_DAYS or tried == today.isoformat():
         return []
@@ -109,7 +116,15 @@ def ensure(http, store, today: dt.date) -> list:
 def write(store, d: str, rows: list):
     p = store.root / "series" / "idx_weights.csv"
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=COLS, lineterminator="\n")
-        w.writeheader()
-        w.writerows({"date": d, **r} for r in rows)
+    tmp = p.with_name(p.name + ".tmp")           # 先寫同目錄暫存檔，再原子替換：寫到一半失敗時讀者仍看到完整舊檔
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=COLS, lineterminator="\n")
+            w.writeheader()
+            w.writerows({"date": d, **r} for r in rows)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    finally:
+        if tmp.exists():
+            tmp.unlink()

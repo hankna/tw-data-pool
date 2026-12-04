@@ -44,10 +44,16 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str):
         v = e["v"]
         store.upsert("taiex_daily", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"], "turnover_bn": v["turnover_bn"]}])
         if None not in (v["open"], v["high"], v["low"]):
-            store.upsert("taiex_long", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"]}])
+            try:                        # 新增序列的讀寫失敗不得中止其他序列
+                store.upsert("taiex_long", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"]}])
+            except Exception as ex:  # noqa: BLE001
+                print(f"[序列] taiex_long 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (e := g("sector_idx")):
-        store.upsert("sector_daily", [{"date": e["asof"], **{f"{k}_{f}": x[src] for k, x in e["v"].items()
-                                                              for f, src in (("close", "close"), ("pct", "chg_pct"))}}])
+        try:
+            store.upsert("sector_daily", [{"date": e["asof"], **{f"{k}_{f}": x[src] for k, x in e["v"].items()
+                                                                  for f, src in (("close", "close"), ("pct", "chg_pct"))}}])
+        except Exception as ex:  # noqa: BLE001
+            print(f"[序列] sector_daily 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (e := g("inst_spot")):
         v = e["v"]
         store.upsert("inst_daily", [{"date": e["asof"], "foreign_bn": v["foreign_bn"], "trust_bn": v["trust_bn"], "dealer_bn": v["dealer_bn"], "total_bn": v["total_bn"]}])

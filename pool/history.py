@@ -124,6 +124,7 @@ def ensure(http, store, D: dt.date, today: dt.date) -> list:
 
 # ---------------- 加權指數長期日 K（taiex_long） ----------------
 TL_START = (2005, 1)          # R3 歷史條件觸及率要用的起點
+MARKER_V = 2                  # 標記檔版本：v2 起 empty 只收來源明確回報無資料的月份
 TL_MAX_MONTHS = 24            # 每次執行最多補幾個月（回補分多天完成，避免單次太久）
 TL_URL = "https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST"
 
@@ -142,15 +143,13 @@ def taiex_long_month(http, y: int, m: int) -> list:
     if not isinstance(j, dict):
         raise SourceError("MI_5MINS_HIST 回應不是 JSON 物件")
     stat = j.get("stat")
-    if stat not in (None, "OK"):
-        if "沒有符合條件" in str(stat):          # 明確的「無資料」才算空月份；其他狀態（暫時性錯誤）一律拋出，下次重試
+    if stat != "OK":
+        if isinstance(stat, str) and "沒有符合條件" in stat:    # 只有來源明確回報「沒有符合條件」才算空月份
             return []
-        raise SourceError(f"MI_5MINS_HIST 狀態異常：{str(stat)[:40]}")
+        raise SourceError(f"MI_5MINS_HIST 狀態異常：{str(stat)[:40]}")        # 缺 stat 或其他狀態：暫時性錯誤，下次重試
     data = j.get("data")
-    if data is None:
-        data = []
-    if not isinstance(data, list):
-        raise SourceError("MI_5MINS_HIST data 格式異常")
+    if not isinstance(data, list) or not data:
+        raise SourceError("MI_5MINS_HIST 缺資料欄或為空")                       # stat 正常卻沒資料：不能當成空月份
     out = []
     for r in data:
         d = _roc_iso(r[0]) if r else None
@@ -158,6 +157,8 @@ def taiex_long_month(http, y: int, m: int) -> list:
             o, h, l, c = (num(x) for x in r[1:5])
             if None not in (o, h, l, c):
                 out.append({"date": d, "open": o, "high": h, "low": l, "close": c})
+    if not out:
+        raise SourceError("MI_5MINS_HIST 資料列全數無效")                      # 整月無效列：拋出，不標空月
     return out
 
 
@@ -198,15 +199,17 @@ def ensure_taiex_long(http, store, today: dt.date, sleep=1.0) -> list:
 def _read_marker(store) -> dict:
     try:
         j = json.loads((store.root / "logs" / "taiex_long.json").read_text("utf-8"))
+        if j.get("v") != MARKER_V:       # 舊版標記的 empty 可能是暫時性錯誤誤標的：遷移時清除，讓月份重新驗證
+            return {"empty": set(), "done": set(j.get("done", []))}
         return {"empty": set(j.get("empty", [])), "done": set(j.get("done", []))}
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, TypeError):
         return {"empty": set(), "done": set()}
 
 
 def _write_marker(store, mk: dict):
     p = store.root / "logs" / "taiex_long.json"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"empty": sorted(mk["empty"]), "done": sorted(mk["done"])}, ensure_ascii=False) + "\n", "utf-8")
+    p.write_text(json.dumps({"v": MARKER_V, "empty": sorted(mk["empty"]), "done": sorted(mk["done"])}, ensure_ascii=False) + "\n", "utf-8")
 
 
 # ---------------- 衍生值 ----------------
