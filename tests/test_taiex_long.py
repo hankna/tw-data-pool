@@ -153,3 +153,26 @@ def test_roc_year_overflow_is_bad_row_not_crash():
         history.taiex_long_month(OddHttp({"stat": "OK", "data": [big]}), 2026, 12)
     ok = history.taiex_long_month(OddHttp({"stat": "OK", "data": [big, good]}), 2026, 12)
     assert [r["date"] for r in ok] == ["2026-12-01"]               # 混有好列：壞列略過
+
+
+def test_month_with_bad_in_month_row_keeps_valid_rows_but_is_retried():
+    good = ["115/12/01", "1", "2", "0.5", "1.5"]
+    bad = ["115/12/02", "x", "2", "0.5", "1.5"]                     # 當月日期但數值無效
+    footer = ["備註：本資料僅供參考"]                                 # 沒有日期的註腳：不算壞列
+    class H:
+        calls = 0
+        def json(self, url, params=None):
+            H.calls += 1
+            return {"stat": "OK", "data": [good, bad, footer]}
+    st = Store(tempfile.mkdtemp())
+    history.ensure_taiex_long(H(), st, dt.date(2026, 12, 3), sleep=0)   # 本月以外的月份才看標記；用 2026-12 之後的執行日驗證
+    assert [r["date"] for r in st.rows("taiex_long")] == ["2026-12-01"]  # 有效列保留
+    st2 = Store(tempfile.mkdtemp())
+    h2 = FakeHttp({"200501": _m(2005, 1, [10, 11])})
+    h2.months["200501"].append(["94/01/05", "x", "1", "1", "1"])         # 一月有一列壞列
+    history.ensure_taiex_long(h2, st2, dt.date(2005, 2, 10), sleep=0)
+    assert "2005-01" not in history._read_marker(st2)["done"]           # 有壞列：不標完成
+    assert len(st2.rows("taiex_long")) >= 2                              # 有效列已保留
+    ok = FakeHttp({"200501": _m(2005, 1, [10, 11])})
+    history.ensure_taiex_long(ok, st2, dt.date(2005, 2, 10), sleep=0)
+    assert "2005-01" in history._read_marker(st2)["done"]               # 壞列修好後下次完成

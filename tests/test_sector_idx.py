@@ -107,3 +107,19 @@ def test_tsmc_bad_types_do_not_break_five_indexes():
         v = dict(base, tsmc=bad)
         validate.check("sector_idx", v, {})
         assert "tsmc" not in v and set(v) == set(base)
+
+
+def test_tsmc_requires_all_three_fields_and_huge_int_is_safe():
+    from pool import validate
+    base = {k: {"close": 100.0, "chg_pct": 1.0} for k in ("fin", "elec", "xfe", "xf", "xe")}
+    good = {"close": 2000.0, "chg": 10.0, "chg_pct": 0.5}
+    bads = [{"close": 2000.0, "chg_pct": 0.5}, dict(good, chg=float("nan")), dict(good, chg=float("inf")),
+            dict(good, chg=None), dict(good, chg="1"), dict(good, chg=True),
+            dict(good, close=10 ** 400), dict(good, chg_pct=10 ** 400)]
+    for bad in bads:
+        v = dict(base, tsmc=bad)
+        validate.check("sector_idx", v, {})                         # 不丟 OverflowError，也不連累五個指數
+        assert "tsmc" not in v and set(v) == set(base)
+    v = dict(base, tsmc=dict(good))
+    validate.check("sector_idx", v, {})
+    assert v["tsmc"] == good

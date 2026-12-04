@@ -15,13 +15,22 @@ def _walk(v, path=""):
         yield path, v
 
 
+def _real(x) -> bool:
+    """實數且有限：整數直接比較（不呼叫 math.isfinite，超大整數會 OverflowError）；浮點數才檢查 NaN 與無限大；布林不算。"""
+    if isinstance(x, bool):
+        return False
+    if isinstance(x, int):
+        return True
+    return isinstance(x, float) and math.isfinite(x)
+
+
 def check(name: str, v: dict, cfg: dict) -> None:
-    if name == "sector_idx":
-        if "tsmc" in v:                         # 選填的台積電獨立驗證：型別、有限數與範圍任一不合，只略過該欄
-            t = v["tsmc"]
-            num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
-            if not (isinstance(t, dict) and num(t.get("close")) and num(t.get("chg_pct")) and t["close"] > 0 and abs(t["chg_pct"]) <= 10.5):
-                v.pop("tsmc", None)
+    if name == "sector_idx" and "tsmc" in v:      # 選填的台積電獨立驗證：三個欄位任一無效，移除整個 tsmc，保留五個必填指數
+        t = v["tsmc"]
+        v_ok = isinstance(t, dict) and all(_real(t.get(k)) for k in ("close", "chg", "chg_pct")) \
+            and 0 < t["close"] < 1e6 and abs(t["chg_pct"]) <= 10.5
+        if not v_ok:
+            v.pop("tsmc", None)
     for p, x in _walk(v):
         if isinstance(x, float) and (math.isnan(x) or math.isinf(x)):
             raise SourceError(f"{name}.{p} 非有限數")

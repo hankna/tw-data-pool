@@ -97,12 +97,15 @@ def ensure(http, store, today: dt.date) -> list:
     except (OSError, ValueError):
         tried = None
     cur = read(store)
+    cur_date = None
     try:
         # 檢查每一列的日期（不只首列）：任何一列缺欄、空值或無效日期，整份視同過期，重抓整份取代
         ds = [dt.date.fromisoformat(r["date"]) for r in cur]
         age = (today - ds[0]).days if ds else 10 ** 6
         if len(set(ds)) > 1 or age < 0:         # 日期不一致，或存檔日期晚於執行日（未來日期）：視為過期
             age = 10 ** 6
+        elif ds:
+            cur_date = ds[0]                    # 既有檔案日期一致、有效且未晚於執行日：來源不得回更舊的快照
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         age = 10 ** 6
     if age <= REFRESH_DAYS or tried == today.isoformat():
@@ -112,6 +115,8 @@ def ensure(http, store, today: dt.date) -> list:
         d, rows = fetch(http)
         if dt.date.fromisoformat(d) > today:       # 來源回傳未來日期：不取代既有 CSV
             raise ValueError(f"來源資料日 {d} 晚於執行日 {today.isoformat()}")
+        if cur_date is not None and dt.date.fromisoformat(d) < cur_date:   # 不以更舊的快照覆蓋較新的
+            raise ValueError(f"來源資料日 {d} 早於既有 {cur_date.isoformat()}")
         write(store, d, rows)
         done = [f"idx_weights {d}：{len(rows)} 檔"]
         print("[權重] " + done[0], file=sys.stderr)

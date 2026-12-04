@@ -208,3 +208,27 @@ def test_future_stored_date_is_stale_and_future_source_date_rejected():
     st2 = Store(tempfile.mkdtemp())
     assert W.ensure(FakeHttp(), st2, dt.date(2026, 11, 20)) == []     # 來源回 11/30（晚於執行日 11/20）：不寫入
     assert W.read(st2) == []
+
+
+def test_future_source_date_with_stale_csv_requests_refetch_but_keeps_old_content():
+    st = Store(tempfile.mkdtemp())
+    old_rows = [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}]
+    W.write(st, "2026-11-20", old_rows)                               # 已過期（>7 天）的既有 CSV
+    before = (st.root / "series" / "idx_weights.csv").read_text("utf-8")
+    h = FakeHttp(html=make_html(date="2026/12/20"))                   # 來源回未來日期
+    W.ensure(h, st, dt.date(2026, 12, 3))
+    assert h.n == 1                                                   # 確實發出重抓請求
+    assert (st.root / "series" / "idx_weights.csv").read_text("utf-8") == before   # 既有內容原樣保留
+
+
+def test_older_source_snapshot_does_not_overwrite_newer_valid_csv():
+    st = Store(tempfile.mkdtemp())
+    W.write(st, "2026-11-30", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
+    h = FakeHttp(html=make_html(date="2026/11/20"))                   # 既有 11/30 已超過 7 天（今天 12/9），來源回 11/20
+    W.ensure(h, st, dt.date(2026, 12, 9))
+    assert h.n == 1 and W.read(st)[0]["date"] == "2026-11-30"
+    h2 = FakeHttp(html=make_html(date="2026/12/04"))                  # 較新的快照可以取代
+    st2 = Store(tempfile.mkdtemp())
+    W.write(st2, "2026-11-30", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
+    W.ensure(h2, st2, dt.date(2026, 12, 9))
+    assert W.read(st2)[0]["date"] == "2026-12-04"

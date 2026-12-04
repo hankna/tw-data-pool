@@ -139,30 +139,38 @@ def _roc_iso(s: str):
 
 def taiex_long_month(http, y: int, m: int) -> list:
     """證交所 MI_5MINS_HIST 月檔 → [{date, open, high, low, close}]；該月沒有資料回空串列。"""
+    return _taiex_month(http, y, m)[0]
+
+
+def _taiex_month(http, y: int, m: int):
+    """回 (列, 壞列數)：壞列＝日期落在請求月份、但欄位不足或數值無效的列。有壞列的月份不能標成已完成。"""
     j = http.json(TL_URL, {"date": f"{y}{m:02d}01", "response": "json"})
     if not isinstance(j, dict):
         raise SourceError("MI_5MINS_HIST 回應不是 JSON 物件")
     stat = j.get("stat")
     if stat != "OK":
         if isinstance(stat, str) and "沒有符合條件" in stat:    # 只有來源明確回報「沒有符合條件」才算空月份
-            return []
+            return [], 0
         raise SourceError(f"MI_5MINS_HIST 狀態異常：{str(stat)[:40]}")        # 缺 stat 或其他狀態：暫時性錯誤，下次重試
     data = j.get("data")
     if not isinstance(data, list) or not data:
         raise SourceError("MI_5MINS_HIST 缺資料欄或為空")                       # stat 正常卻沒資料：不能當成空月份
-    out, want = [], f"{y}-{m:02d}"
+    out, want, bad = [], f"{y}-{m:02d}", 0
     for r in data:
-        if not isinstance(r, (list, tuple)) or len(r) < 5:      # 先檢查列型別與欄位數，再取值
+        if not isinstance(r, (list, tuple)) or not r:           # 先檢查列型別，再取值
             continue
         d = _roc_iso(r[0])
         if not d or not d.startswith(want):                     # 交易日必須屬於請求的年月（來源把別月資料回給這個月不能收）
             continue
-        o, h, l, c = (num(x) for x in r[1:5])
-        if None not in (o, h, l, c):
-            out.append({"date": d, "open": o, "high": h, "low": l, "close": c})
+        vals = [num(x) for x in r[1:5]] if len(r) >= 5 else [None]
+        if None in vals:
+            bad += 1                                            # 當月日期的列但資料不全或無效：保留其他列，月份之後重試
+            continue
+        o, h, l, c = vals
+        out.append({"date": d, "open": o, "high": h, "low": l, "close": c})
     if not out:
         raise SourceError(f"MI_5MINS_HIST {want} 沒有屬於該月的有效資料列")   # 整批沒有當月有效列：拋出，不標空月也不標完成
-    return out
+    return out, bad
 
 
 def ensure_taiex_long(http, store, today: dt.date, sleep=1.0) -> list:
@@ -181,14 +189,16 @@ def ensure_taiex_long(http, store, today: dt.date, sleep=1.0) -> list:
     done = []
     for y, m, key in months[:TL_MAX_MONTHS + 1]:
         try:
-            rows = taiex_long_month(http, y, m)
+            rows, bad = _taiex_month(http, y, m)
         except Exception as e:  # noqa: BLE001
             print(f"[回補] taiex_long {key} 失敗：{type(e).__name__}", file=sys.stderr)
             break
         if rows:
             store.upsert("taiex_long", rows)
-            if key != cur:
+            if key != cur and not bad:
                 mk["done"].add(key)
+            elif bad:
+                print(f"[回補] taiex_long {key} 有 {bad} 列當月資料無效，保留有效列、下次重試", file=sys.stderr)
         elif key != cur:
             mk["empty"].add(key)          # 明確回報該月沒有資料（例如尚未開市的年月），不再重試
         done.append(f"{key}:{len(rows)}")
