@@ -96,3 +96,14 @@ def test_abnormal_tsmc_is_dropped_but_five_indexes_kept():
     from pool.util import SourceError
     with pytest.raises(SourceError):                               # 必填指數異常仍拒絕
         validate.check("sector_idx", bad, {})
+
+
+def test_tsmc_bad_types_do_not_break_five_indexes():
+    from pool import validate
+    base = {k: {"close": 100.0, "chg_pct": 1.0} for k in ("fin", "elec", "xfe", "xf", "xe")}
+    for bad in (None, "x", [], {"close": None, "chg_pct": 1.0}, {"close": "2000", "chg_pct": 1.0},
+                {"close": 2000.0, "chg_pct": None}, {"close": float("nan"), "chg_pct": 1.0},
+                {"close": 2000.0, "chg_pct": float("inf")}, {"close": True, "chg_pct": 1.0}, {"close": 2000.0}):
+        v = dict(base, tsmc=bad)
+        validate.check("sector_idx", v, {})
+        assert "tsmc" not in v and set(v) == set(base)

@@ -198,3 +198,13 @@ def test_marker_json_null_or_list_is_treated_as_missing():
         (st.root / "logs" / "idx_weights.json").write_text(text, "utf-8")
         W.write(st, "2026-11-31", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
         assert W.ensure(FakeHttp(), st, dt.date(2026, 12, 3))     # 不因標記型別拋 AttributeError，照常重抓
+
+
+def test_future_stored_date_is_stale_and_future_source_date_rejected():
+    st = Store(tempfile.mkdtemp())
+    W.write(st, "2026-12-20", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
+    assert W.ensure(FakeHttp(), st, dt.date(2026, 12, 3))             # 存檔日期在未來：視為過期、重抓
+    assert W.read(st)[0]["date"] == "2026-11-30"
+    st2 = Store(tempfile.mkdtemp())
+    assert W.ensure(FakeHttp(), st2, dt.date(2026, 11, 20)) == []     # 來源回 11/30（晚於執行日 11/20）：不寫入
+    assert W.read(st2) == []

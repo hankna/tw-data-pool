@@ -16,6 +16,12 @@ def _walk(v, path=""):
 
 
 def check(name: str, v: dict, cfg: dict) -> None:
+    if name == "sector_idx":
+        if "tsmc" in v:                         # 選填的台積電獨立驗證：型別、有限數與範圍任一不合，只略過該欄
+            t = v["tsmc"]
+            num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+            if not (isinstance(t, dict) and num(t.get("close")) and num(t.get("chg_pct")) and t["close"] > 0 and abs(t["chg_pct"]) <= 10.5):
+                v.pop("tsmc", None)
     for p, x in _walk(v):
         if isinstance(x, float) and (math.isnan(x) or math.isinf(x)):
             raise SourceError(f"{name}.{p} 非有限數")
@@ -29,9 +35,6 @@ def check(name: str, v: dict, cfg: dict) -> None:
         if v["turnover_bn"] < rule["turnover_bn_min"]:
             raise SourceError("加權成交金額過小")
     if name == "sector_idx":
-        t = v.get("tsmc")                       # 選填的台積電獨立驗證：異常只略過該欄，不連累五個指數
-        if t is not None and not (isinstance(t, dict) and t.get("close", 0) > 0 and abs(t.get("chg_pct", 99)) <= 10.5):
-            v.pop("tsmc", None)
         for k, x in v.items():
             if k == "tsmc":
                 continue
