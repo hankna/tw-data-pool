@@ -63,6 +63,10 @@ def industries(http) -> dict:
 def fetch(http, check_total=True):
     raw = http.bytes(URL).decode("utf-8", "ignore")
     d, rows = parse(raw)
+    for r in rows:                              # 逐檔驗證權重為有限且非負，任一檔異常就拒絕整份快照
+        w = r["weight_pct"]
+        if not isinstance(w, (int, float)) or isinstance(w, bool) or w != w or w in (float("inf"), float("-inf")) or w < 0:
+            raise SourceError(f"期交所權重表有無效權重：{r.get('code')}")
     total = _dsum(rows)
     if check_total and (len(rows) < MIN_ROWS or not Decimal(str(SUM_RANGE[0])) <= total <= Decimal(str(SUM_RANGE[1]))):
         raise SourceError(f"期交所權重表異常（{len(rows)} 檔、合計 {total:.2f}%）")
@@ -117,7 +121,7 @@ def ensure(http, store, today: dt.date) -> list:
             raise ValueError(f"來源資料日 {d} 晚於執行日 {today.isoformat()}")
         if cur_date is not None and dt.date.fromisoformat(d) < cur_date:   # 不以更舊的快照覆蓋較新的
             raise ValueError(f"來源資料日 {d} 早於既有 {cur_date.isoformat()}")
-        write(store, d, rows)
+        replace_if_newer(store, d, rows, today)
         done = [f"idx_weights {d}：{len(rows)} 檔"]
         print("[權重] " + done[0], file=sys.stderr)
     except Exception as e:  # noqa: BLE001
@@ -125,6 +129,39 @@ def ensure(http, store, today: dt.date) -> list:
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"tried": today.isoformat()}) + "\n", "utf-8")
     return done
+
+
+def _lock(store):
+    """跨行程檔案鎖（並行更新時，把重新讀取、日期比較與原子替換串成同一段臨界區）。"""
+    import contextlib
+    try:
+        import fcntl
+    except ImportError:                          # 沒有 fcntl 的平台（本專案只在 Linux 執行）：略過鎖
+        return contextlib.nullcontext()
+    p = store.root / "logs" / "idx_weights.lock"
+    p.parent.mkdir(parents=True, exist_ok=True)
+
+    @contextlib.contextmanager
+    def cm():
+        with open(p, "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+    return cm()
+
+
+def replace_if_newer(store, d: str, rows: list, today: dt.date | None = None):
+    """持鎖重新讀取既有檔案：來源日期早於既有有效日期就拒絕，否則原子替換。"""
+    with _lock(store):
+        try:
+            ds = {dt.date.fromisoformat(r["date"]) for r in read(store)}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            ds = set()
+        if len(ds) == 1 and (today is None or next(iter(ds)) <= today) and dt.date.fromisoformat(d) < next(iter(ds)):
+            raise ValueError(f"來源資料日 {d} 早於既有 {next(iter(ds)).isoformat()}")
+        write(store, d, rows)
 
 
 def write(store, d: str, rows: list):

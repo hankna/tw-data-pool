@@ -232,3 +232,27 @@ def test_older_source_snapshot_does_not_overwrite_newer_valid_csv():
     W.write(st2, "2026-11-30", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
     W.ensure(h2, st2, dt.date(2026, 12, 9))
     assert W.read(st2)[0]["date"] == "2026-12-04"
+
+
+def test_negative_or_nonfinite_weight_rejects_whole_snapshot():
+    import pytest
+    html = make_html()
+    bad = html.replace("0.099000%", "-0.099000%", 1)
+    assert bad != html
+    with pytest.raises(SourceError):
+        W.fetch(FakeHttp(html=bad))
+    st = Store(tempfile.mkdtemp())
+    W.write(st, "2026-11-20", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
+    W.ensure(FakeHttp(html=bad), st, dt.date(2026, 12, 3))
+    assert W.read(st)[0]["date"] == "2026-11-20"                   # 既有檔案不被含負權重的表覆蓋
+
+
+def test_concurrent_older_snapshot_cannot_overwrite_newer_after_lock_reread():
+    st = Store(tempfile.mkdtemp())
+    W.write(st, "2026-11-20", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
+    # 兩個行程都在抓取前讀到 11/20；較新的 12/02 先寫入，較舊的 11/30 後到
+    W.replace_if_newer(st, "2026-12-02", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}], dt.date(2026, 12, 3))
+    import pytest
+    with pytest.raises(ValueError):
+        W.replace_if_newer(st, "2026-11-30", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}], dt.date(2026, 12, 3))
+    assert W.read(st)[0]["date"] == "2026-12-02"

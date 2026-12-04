@@ -176,3 +176,15 @@ def test_month_with_bad_in_month_row_keeps_valid_rows_but_is_retried():
     ok = FakeHttp({"200501": _m(2005, 1, [10, 11])})
     history.ensure_taiex_long(ok, st2, dt.date(2005, 2, 10), sleep=0)
     assert "2005-01" in history._read_marker(st2)["done"]               # 壞列修好後下次完成
+
+
+def test_rows_after_data_cutoff_are_not_written():
+    class H:
+        def json(self, url, params=None):
+            return {"stat": "OK", "data": [["115/12/03", "1", "2", "0.5", "1.5"], ["115/12/04", "1", "2", "0.5", "9.9"]]}
+    st = Store(tempfile.mkdtemp())
+    history.ensure_taiex_long(H(), st, dt.date(2026, 12, 3), sleep=0)       # 資料截止日 12/03，來源已含 12/04
+    assert [r["date"] for r in st.rows("taiex_long")] == ["2026-12-03"]
+    assert [r["date"] for r in history.taiex_long_month(H(), 2026, 12, dt.date(2026, 12, 3))] == ["2026-12-03"]
+    only_future = type("F", (), {"json": lambda self, u, p=None: {"stat": "OK", "data": [["115/12/04", "1", "2", "0.5", "9.9"]]}})()
+    assert history.taiex_long_month(only_future, 2026, 12, dt.date(2026, 12, 3)) == []   # 全部晚於截止日：空，不報錯
