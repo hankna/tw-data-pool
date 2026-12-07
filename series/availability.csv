@@ -217,6 +217,8 @@ date,item,first_ok_at,src
 2026-12-07,tx_day,2026-12-07T16:17:17+08:00,TAIFEX:futDataDown
 2026-12-07,tx_night,2026-12-05T05:31:55+08:00,TAIFEX:futDataDown
 2026-12-07,txo_oi,2026-12-07T16:17:17+08:00,FinMind:TaiwanOptionDaily
+2026-12-07,us_index,2026-12-08T07:42:11+08:00,FinMind:USStockPrice
+2026-12-07,us_vix,2026-12-08T07:42:11+08:00,FinMind:USStockPrice
 2026-12-07,us_yield,2026-12-08T05:12:09+08:00,USTreasury:par-yield-curve-rates
 2026-12-07,usd_twd,2026-12-07T17:32:13+08:00,FinMind:TaiwanExchangeRate
 2026-12-07,vix,2026-12-07T17:32:13+08:00,TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt
