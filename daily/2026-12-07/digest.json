@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-07T15:22:07+08:00",
- "snapshot_id": "8642c7be",
+ "generated_at": "2026-12-07T16:17:17+08:00",
+ "snapshot_id": "72f695d7",
  "calendar": {
   "tw_last": "2026-12-07",
   "tw_prev": "2026-12-04",
@@ -85,32 +85,182 @@
    "xcheck": "match"
   },
   "fut_inst": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "TAIFEX:futContractsDateDown",
+   "v": {
+    "dealer": {
+     "net_oi": -1920,
+     "chg": 46
+    },
+    "trust": {
+     "net_oi": 97036,
+     "chg": -4487
+    },
+    "foreign": {
+     "net_oi": -96978,
+     "chg": 6608
+    }
+   },
+   "xcheck": "match"
   },
   "fut_flow": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "TAIFEX:futContractsDateDown",
+   "v": {
+    "buy_lots": 84175,
+    "buy_k": 670784916,
+    "sell_lots": 77544,
+    "sell_k": 618659557,
+    "net_oi": -96978
+   }
   },
   "fut_retail": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "TAIFEX:futContractsDateDown+futDataDown",
+   "v": {
+    "tx": {
+     "inst_net_oi": -1862,
+     "market_oi": 127321,
+     "retail_net": 1862,
+     "retail_pct": 1.46,
+     "chg_pct": -1.66
+    },
+    "mtx": {
+     "inst_net_oi": 5455,
+     "market_oi": 36401,
+     "retail_net": -5455,
+     "retail_pct": -14.99,
+     "chg_pct": -3.46
+    },
+    "tmf": {
+     "inst_net_oi": -33781,
+     "market_oi": 90844,
+     "retail_net": 33781,
+     "retail_pct": 37.19,
+     "chg_pct": 5.45
+    }
+   }
   },
   "opt_inst": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "FinMind:TaiwanOptionInstitutionalInvestors",
+   "v": {
+    "foreign": {
+     "call_net_oi": 10823,
+     "call_net_oi_amt_k": 128512,
+     "put_net_oi": 2279,
+     "put_net_oi_amt_k": 83053
+    }
+   }
   },
   "tx_day": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "TAIFEX:futDataDown",
+   "v": {
+    "contract": "202612",
+    "open": 40223.0,
+    "high": 40508.0,
+    "low": 38847.0,
+    "close": 38887.0,
+    "settle": 38911.0,
+    "chg": -1795.0,
+    "volume": 80483,
+    "oi": 123151,
+    "basis": 0.72
+   }
   },
   "txo_oi": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "FinMind:TaiwanOptionDaily",
+   "v": {
+    "expiring_today": [],
+    "monthly": "202612",
+    "weekly": "202612W2",
+    "top": {
+     "202612": {
+      "call": [
+       [
+        49000,
+        2809
+       ],
+       [
+        50000,
+        2783
+       ],
+       [
+        42000,
+        1707
+       ]
+      ],
+      "put": [
+       [
+        25200,
+        4292
+       ],
+       [
+        49800,
+        3399
+       ],
+       [
+        30000,
+        1978
+       ]
+      ]
+     },
+     "202612W2": {
+      "call": [
+       [
+        40800,
+        6475
+       ],
+       [
+        40700,
+        6152
+       ],
+       [
+        44000,
+        4692
+       ]
+      ],
+      "put": [
+       [
+        34300,
+        3127
+       ],
+       [
+        38000,
+        1309
+       ],
+       [
+        35000,
+        1098
+       ]
+      ]
+     }
+    },
+    "oi_sum_excl_expiring": {
+     "call": 125246,
+     "put": 68712
+    }
+   },
+   "xcheck": "n/a"
   },
   "pc_ratio": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "derived:txo_oi（排除當日到期）",
+   "v": {
+    "oi_pct": 54.86,
+    "vol_pct": null,
+    "put_oi": 68712,
+    "call_oi": 125246
+   }
   },
   "large_traders": {
    "status": "pending",
@@ -254,7 +404,20 @@
     38886.28
    ]
   ],
-  "fi_cost": null,
+  "fi_cost": {
+   "method": "加權平均成本法：淨部位增加時以外資當天買進或賣出的成交均價入帳，減少時成本不變（只算臺股期貨）",
+   "start": "2024-11-27",
+   "net_oi": -96978,
+   "avg_cost": 43691.0,
+   "alt_start": "2025-12-08",
+   "alt_cost": 43693.0,
+   "gap_pct": 0.01,
+   "confidence": "高",
+   "per100_bn": -19.4,
+   "settle": 38911.0,
+   "unreal_bn": 927.05,
+   "distance_pts": 4780.0
+  },
   "vix_rank": null
  },
  "health": {
