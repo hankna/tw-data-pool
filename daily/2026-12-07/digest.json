@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-07T17:32:13+08:00",
- "snapshot_id": "dd38f40d",
+ "generated_at": "2026-12-07T21:22:08+08:00",
+ "snapshot_id": "6e7cc298",
  "calendar": {
   "tw_last": "2026-12-07",
   "tw_prev": "2026-12-04",
@@ -7379,8 +7379,16 @@
    }
   },
   "margin": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "TWSE:MI_MARGN",
+   "v": {
+    "balance_bn": 4276.41,
+    "chg_bn": -93.41,
+    "short_balance": 201177,
+    "short_chg": -10331
+   },
+   "xcheck": "match"
   },
   "usd_twd": {
    "asof": "2026-12-07",
