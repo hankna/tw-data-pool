@@ -315,6 +315,25 @@
    },
    "rule": "期交所把夜盤記在下一個交易日。實測：週五 11/20 晚上的夜盤，要用查詢日 2026/11/23 才取得（FinMind 週日仍未收錄）。N 由交易日曆決定，不能用『隔天』。"
   },
+  "tx_night_live": {
+   "group": "tw_close",
+   "due": "21:15",
+   "timeout_h": 1,
+   "no_fallback": true,
+   "sources": [
+    "TAIFEX:mis(getQuoteList，MarketType=1，臺指期夜盤即時)"
+   ],
+   "fields": {
+    "contract": "近月，必須和同日 tx_day 相同",
+    "price": "最新成交價",
+    "time": "成交時間 HH:MM:SS",
+    "volume": "夜盤累計成交量（口）",
+    "ref": "參考價（日盤結算價）",
+    "day_close": "同日 tx_day 收盤",
+    "fetched_at": "取得時間 HH:MM:SS"
+   },
+   "rule": "判決層第 2 版（2026-12-08）：盤後總覽 21:33 開跑前，夜盤已經走掉的幅度。只在資料日 D 當晚 21:15～22:00 開跑的批次取，21:22 時段取到就定案，之後不重抓；晚到的備援與隔天清晨都不補（取到的不是同一個時點）。成交時間以實際取得的時刻核對，必須在 21:00 之後。逾 1 小時未取得標 missing；不列入備援缺口（no_fallback）。"
+  },
   "us_index": {
    "group": "us_close",
    "due": "07:05",
