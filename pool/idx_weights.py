@@ -91,7 +91,10 @@ def fetch(http, check_total=True):
 def summary(rows: list) -> dict:
     """金融、電子與前十大的權重合計（%）；產業別缺漏的檔數一併回報。"""
     s = lambda f: round(sum(r["weight_pct"] for r in rows if f(r)), 4)
-    return {"fin_pct": s(lambda r: r["industry"] in FIN), "elec_pct": s(lambda r: r["industry"] in ELEC),
+    # 產業別 API 失敗時整份 industry 是空的，金融、電子權重會算成 0；缺產業別的權重超過 5% 就不給這兩個數（Codex 稽核 2026-12-09）
+    gap = sum(r["weight_pct"] for r in rows if not r["industry"])
+    ok = gap <= 5
+    return {"fin_pct": s(lambda r: r["industry"] in FIN) if ok else None, "elec_pct": s(lambda r: r["industry"] in ELEC) if ok else None,
             "top10_pct": round(sum(r["weight_pct"] for r in rows[:10]), 4),
             "no_industry": sum(1 for r in rows if not r["industry"]), "n": len(rows)}
 

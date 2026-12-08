@@ -149,3 +149,9 @@ def test_optional_missing_does_not_change_exit_code(capsys):
     assert "tx_night_live" in r["read"]["optional_missing"] and "tx_night_live" not in r["read"]["missing"]
     assert r["items"]["tx_night_live"]["status"] != "ok"
     assert "選用項目未取得" in capsys.readouterr().out
+
+
+def test_fetch_after_window_is_rejected():
+    """批次 21:59 開跑、實際 22:07 才取得：不收（Codex 稽核 2026-12-09）。"""
+    with pytest.raises(NotYet):
+        taifex.tx_night_live(ctx([quote(ctime="220630")], now="2026-12-08T21:59:00", server="Tue, 08 Dec 2026 14:07:00 GMT"))
