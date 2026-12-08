@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 import datetime as dt
 import json
+import math
 import re
 import sys
 from decimal import Decimal
@@ -40,9 +41,16 @@ def parse(html: str):
         if len(c) != 8:
             continue
         for rank, code, name, w in (c[0:4], c[4:8]):
+            if not (rank.replace(",", "").isdigit() and re.fullmatch(r"[0-9A-Z]{4,6}", code)):
+                continue                                      # 表頭、說明列等非成分股列
+            # 成分股列的原始權重在去重、略過之前先驗證：缺值、非有限值、負值或重複代號都拒絕整份快照，
+            # 避免壞列被後面的合法列蓋掉、或被靜默略過後仍通過檔數與合計檢查
             wv = num(w.rstrip("%"))
-            if rank.replace(",", "").isdigit() and re.fullmatch(r"[0-9A-Z]{4,6}", code) and wv is not None:
-                out[code] = {"code": code, "name": name, "weight_pct": wv}
+            if wv is None or not math.isfinite(wv) or wv < 0:
+                raise SourceError(f"期交所權重表有無效權重：{code}")
+            if code in out:
+                raise SourceError(f"期交所權重表代號重複：{code}")
+            out[code] = {"code": code, "name": name, "weight_pct": wv}
     try:
         d = dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))      # 字面合格不等於日期有效（例：2026/11/31）
     except ValueError:
@@ -92,8 +100,33 @@ def read(store) -> list:
     return store.rows("idx_weights")
 
 
+def _write_marker(path: Path, today: dt.date):
+    """原子寫入每日嘗試標記（同目錄暫存檔再替換），並行或中斷時讀者不會看到半截內容。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"tried": today.isoformat()}) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
 def ensure(http, store, today: dt.date) -> list:
-    """資料超過 REFRESH_DAYS 天、且今天還沒試過才重抓；失敗只印日誌。回傳做了什麼。"""
+    """資料超過 REFRESH_DAYS 天、且今天還沒試過才重抓；失敗只印日誌。回傳做了什麼。
+
+    「讀標記與既有檔 → 判斷 → 抓取 → 替換 → 寫標記」整段在同一把跨行程檔案鎖內，
+    並行執行時後到者等前一個做完，再讀到最新標記而跳過，不會重複抓取、也不會互相覆蓋標記。
+    """
+    with _lock(store):
+        return _ensure_locked(http, store, today)
+
+
+def _ensure_locked(http, store, today: dt.date) -> list:
     marker = store.root / "logs" / "idx_weights.json"
     try:
         mk = json.loads(marker.read_text("utf-8"))
@@ -121,13 +154,12 @@ def ensure(http, store, today: dt.date) -> list:
             raise ValueError(f"來源資料日 {d} 晚於執行日 {today.isoformat()}")
         if cur_date is not None and dt.date.fromisoformat(d) < cur_date:   # 不以更舊的快照覆蓋較新的
             raise ValueError(f"來源資料日 {d} 早於既有 {cur_date.isoformat()}")
-        replace_if_newer(store, d, rows, today)
+        _replace_unlocked(store, d, rows, today)
         done = [f"idx_weights {d}：{len(rows)} 檔"]
         print("[權重] " + done[0], file=sys.stderr)
     except Exception as e:  # noqa: BLE001
         print(f"[權重] 失敗：{type(e).__name__}：{str(e)[:80]}", file=sys.stderr)
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps({"tried": today.isoformat()}) + "\n", "utf-8")
+    _write_marker(marker, today)
     return done
 
 
@@ -152,16 +184,22 @@ def _lock(store):
     return cm()
 
 
+def _replace_unlocked(store, d: str, rows: list, today: dt.date | None = None):
+    """呼叫端須已持鎖：重新讀取既有檔案，來源日期早於既有最新有效日期就拒絕，否則原子替換。"""
+    try:
+        ds = {dt.date.fromisoformat(r["date"]) for r in read(store)}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        ds = set()
+    valid = [x for x in ds if today is None or x <= today]      # 晚於執行日的視為壞資料，不當作比較基準
+    if valid and len(valid) == len(ds) and dt.date.fromisoformat(d) < max(valid):
+        raise ValueError(f"來源資料日 {d} 早於既有 {max(valid).isoformat()}")
+    write(store, d, rows)
+
+
 def replace_if_newer(store, d: str, rows: list, today: dt.date | None = None):
     """持鎖重新讀取既有檔案：來源日期早於既有有效日期就拒絕，否則原子替換。"""
     with _lock(store):
-        try:
-            ds = {dt.date.fromisoformat(r["date"]) for r in read(store)}
-        except (ValueError, KeyError, TypeError, AttributeError):
-            ds = set()
-        if len(ds) == 1 and (today is None or next(iter(ds)) <= today) and dt.date.fromisoformat(d) < next(iter(ds)):
-            raise ValueError(f"來源資料日 {d} 早於既有 {next(iter(ds)).isoformat()}")
-        write(store, d, rows)
+        _replace_unlocked(store, d, rows, today)
 
 
 def write(store, d: str, rows: list):

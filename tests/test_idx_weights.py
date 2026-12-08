@@ -256,3 +256,73 @@ def test_concurrent_older_snapshot_cannot_overwrite_newer_after_lock_reread():
     with pytest.raises(ValueError):
         W.replace_if_newer(st, "2026-11-30", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}], dt.date(2026, 12, 3))
     assert W.read(st)[0]["date"] == "2026-12-02"
+
+
+def _swap_weight(html, code_idx, new):
+    """把第 code_idx 檔（0 起算）的權重文字換成 new，用來製造壞列。"""
+    import re
+    target = re.findall(r"<td>(\d+\.\d{6}%)</td>", html)[code_idx]
+    return html.replace(f"<td>{target}</td>", f"<td>{new}</td>", 1)
+
+
+def test_parse_rejects_bad_raw_weight_before_skip_or_dedupe():
+    import pytest
+    html = make_html()
+    for bad in ("nan%", "inf%", "-1.0%", "--", ""):                   # 缺值、非有限、負值：不得被靜默略過
+        with pytest.raises(SourceError):
+            W.parse(_swap_weight(html, 5, bad))
+
+
+def test_parse_rejects_duplicate_code_even_if_later_row_is_valid():
+    import pytest
+    html = make_html()
+    dup = html.replace("<td>1001</td>", "<td>1000</td>", 1)           # 第二檔改成與第一檔同代號
+    assert dup != html
+    with pytest.raises(SourceError):
+        W.parse(dup)
+    bad_then_good = _swap_weight(html, 1, "nan%").replace("<td>1001</td>", "<td>1000</td>", 1)
+    with pytest.raises(SourceError):                                  # 壞列不得被後面的合法重複列蓋掉
+        W.parse(bad_then_good)
+
+
+def test_older_source_cannot_overwrite_when_existing_has_mixed_dates():
+    import pytest
+    st = Store(tempfile.mkdtemp())
+    W.write(st, "2026-12-02", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
+    p = st.root / "series" / "idx_weights.csv"
+    p.write_text(p.read_text("utf-8") + "2026-11-10,2317,b,1.0,\n", "utf-8")   # 日期不一致的既有檔
+    with pytest.raises(ValueError):                                   # 仍以最新有效日期為基準，不被更舊快照蓋掉
+        W.replace_if_newer(st, "2026-11-30", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}], dt.date(2026, 12, 3))
+
+
+def test_marker_written_atomically_without_leftover_temp_files():
+    st = Store(tempfile.mkdtemp())
+    assert W.ensure(FakeHttp(), st, dt.date(2026, 12, 3))
+    import json
+    assert json.loads((st.root / "logs" / "idx_weights.json").read_text("utf-8")) == {"tried": "2026-12-03"}
+    assert not list((st.root / "logs").glob("*.tmp"))
+
+
+def test_marker_survives_failure_and_blocks_second_attempt_same_day():
+    st = Store(tempfile.mkdtemp())
+    h = FakeHttp(fail_page=True)
+    assert W.ensure(h, st, dt.date(2026, 12, 3)) == [] and h.n == 1
+    assert W.ensure(h, st, dt.date(2026, 12, 3)) == [] and h.n == 1   # 失敗也記標記，同日不重試
+
+
+def test_concurrent_ensure_fetches_only_once():
+    """並行呼叫 ensure：決策到標記在同一把鎖內，後到者讀到標記就跳過，只會抓一次。"""
+    import threading
+    st = Store(tempfile.mkdtemp())
+    h = FakeHttp()
+    results, start = [], threading.Barrier(4)
+
+    def run():
+        start.wait()
+        results.append(W.ensure(h, st, dt.date(2026, 12, 3)))
+
+    ts = [threading.Thread(target=run) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert h.n == 1 and sum(1 for r in results if r) == 1
+    assert W.read(st)[0]["date"] == "2026-11-30"
