@@ -190,9 +190,12 @@ def _replace_unlocked(store, d: str, rows: list, today: dt.date | None = None):
         ds = {dt.date.fromisoformat(r["date"]) for r in read(store)}
     except (ValueError, KeyError, TypeError, AttributeError):
         ds = set()
-    valid = [x for x in ds if today is None or x <= today]      # 晚於執行日的視為壞資料，不當作比較基準
-    if valid and len(valid) == len(ds) and dt.date.fromisoformat(d) < max(valid):
-        raise ValueError(f"來源資料日 {d} 早於既有 {max(valid).isoformat()}")
+    # 只有既有檔是一致、有效、未晚於執行日的快照時才擋更舊的來源；
+    # 日期不一致、無效或在未來的檔案屬於壞檔，與 ensure 的判斷一致，允許整份取代
+    if len(ds) == 1:
+        cur = next(iter(ds))
+        if (today is None or cur <= today) and dt.date.fromisoformat(d) < cur:
+            raise ValueError(f"來源資料日 {d} 早於既有 {cur.isoformat()}")
     write(store, d, rows)
 
 
