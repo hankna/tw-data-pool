@@ -73,11 +73,11 @@ class Http:
             try:
                 req = urllib.request.Request(url, data=data, headers={"User-Agent": "tw-data-pool/2", **(headers or {})})
                 with self._opener.open(req, timeout=self.timeout) as r:
-                    body = r.read(MAX_BYTES + 1)
+                    resp = r.read(MAX_BYTES + 1)
                     self.last_headers = {k.lower(): v for k, v in r.headers.items()}
-                if len(body) > MAX_BYTES:
+                if len(resp) > MAX_BYTES:
                     raise SourceError("回應超過 8 MB")
-                return body
+                return resp
             except SourceError:
                 raise
             except urllib.error.HTTPError as e:

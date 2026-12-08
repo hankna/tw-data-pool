@@ -64,8 +64,8 @@ def incomplete(data_dir: Path, now: dt.datetime) -> list[str]:
     items = json.loads((data_dir / "latest" / "digest.json").read_text("utf-8")).get("items", {})
     out = []
     for name, cfg in dg.load_catalog()["items"].items():
-        if name.startswith("_") or tw_now <= cal_mod.due_at(cfg["group"], cfg["due"], cal):
-            continue
+        if name.startswith("_") or cfg.get("no_fallback") or tw_now <= cal_mod.due_at(cfg["group"], cfg["due"], cal):
+            continue          # no_fallback：只有固定時窗能取的項目（tx_night_live），晚到的備援補不了，不算缺口
         e = items.get(name) or {}
         if e.get("status") not in ("ok", "conflict") or e.get("asof") != dg._target(cfg["group"], cal):
             out.append(name)

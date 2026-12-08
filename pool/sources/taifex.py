@@ -287,13 +287,15 @@ def _mis_contract(symbol: str, D) -> str | None:
 
 def tx_night_live(ctx):
     """台指期夜盤即時價（2026-12-08 判決層第 2 版：盤後總覽的明日判斷要扣掉夜盤已經走掉的部分）。
-    只在資料日 D 當晚 21:00～23:59 取：太早夜盤剛開、隔天清晨取到的是整段夜盤的收盤，都不是要的那個時點。
-    契約必須和同日的 tx_day 近月相同；成交日期是 D、成交時間在 15:00 之後、累計成交量大於 0，才接受。"""
+    只在資料日 D 當晚 21:15～22:00 開跑的批次取（21:22 時段），晚到的備援與隔天清晨都不取，時點才一致。
+    契約必須和同日的 tx_day 近月相同；成交日期是 D、成交時間在 21:00 之後、累計成交量大於 0，才接受。
+    成交時間以實際取得的時刻核對（ctx.now 是整批開始的時間，排在後面的項目抓到的成交可能比它晚，覆核 2026-12-08）：
+    優先用回應標頭的伺服器時間，沒有才用本機時鐘，容許 2 分鐘的時鐘誤差。"""
     D = ctx.d("tw_last")
     tw = dt.timezone(dt.timedelta(hours=8))
     now = ctx.now.astimezone(tw) if ctx.now.tzinfo else ctx.now
-    if now.date() != D or now.time() < dt.time(21, 0):
-        raise NotYet(f"夜盤即時價只在 {iso(D)} 21:00～23:59 取")
+    if now.date() != D or not dt.time(21, 15) <= now.time() < dt.time(22, 0):
+        raise NotYet(f"夜盤即時價只在 {iso(D)} 21:15～22:00 開跑的批次取")
     day = ctx.items.get("tx_day") or {}
     if day.get("status") not in ("ok", "conflict") or day.get("asof") != iso(D):
         raise NotYet("tx_day 尚未就緒，核對不了近月契約")
@@ -302,6 +304,7 @@ def tx_night_live(ctx):
          "PageNo": "", "SortColumn": "", "AscDesc": "A"}
     raw = ctx.http.bytes(MIS, body=json.dumps(q, ensure_ascii=False).encode("utf-8"),
                          headers={"Content-Type": "application/json"})
+    got = _fetched_at(ctx, tw)
     try:
         d = json.loads(raw.decode("utf-8-sig"))
     except ValueError:
@@ -316,13 +319,26 @@ def tx_night_live(ctx):
     px, vol, t, cd = num(r.get("CLastPrice")), _i(r.get("CTotalVolume")), str(r.get("CTime") or ""), str(r.get("CDate") or "")
     if cd != iso(D).replace("-", ""):
         raise SourceError(f"夜盤報價日期 {cd} 不是 {iso(D)}")
-    if not (px and px > 0 and vol and vol > 0 and re.fullmatch(r"\d{6}", t) and "150000" <= t <= "235959"):
-        raise NotYet("夜盤還沒有成交或時間不符")
+    if not (px and px > 0 and vol and vol > 0 and re.fullmatch(r"\d{6}", t) and "210000" <= t <= "235959"):
+        raise SourceError(f"夜盤沒有 21:00 之後的成交（成交時間 {t or '空白'}、量 {vol}）")
     hhmmss = f"{t[:2]}:{t[2:4]}:{t[4:]}"
-    if hhmmss > now.strftime("%H:%M:%S"):
-        raise SourceError(f"夜盤成交時間 {hhmmss} 晚於取得時間")
+    trade = dt.datetime.combine(D, dt.time(int(t[:2]), int(t[2:4]), int(t[4:])), tw)
+    if trade > got + dt.timedelta(minutes=2):
+        raise SourceError(f"夜盤成交時間 {hhmmss} 晚於取得時間 {got:%H:%M:%S}")
     return {"contract": want, "price": px, "time": hhmmss, "volume": vol, "ref": num(r.get("CRefPrice")),
-            "day_close": day["v"].get("close"), "fetched_at": now.strftime("%H:%M:%S")}, D
+            "day_close": day["v"].get("close"), "fetched_at": got.strftime("%H:%M:%S")}, D
+
+
+def _fetched_at(ctx, tw):
+    """實際取得的時刻：回應標頭的伺服器時間（RFC 1123），沒有或解析不了就用本機時鐘。"""
+    from email.utils import parsedate_to_datetime
+    h = (getattr(ctx.http, "last_headers", None) or {}).get("date")
+    try:
+        if h:
+            return parsedate_to_datetime(h).astimezone(tw)
+    except (TypeError, ValueError):
+        pass
+    return dt.datetime.now(tw)
 
 
 def txo_rows(ctx):
