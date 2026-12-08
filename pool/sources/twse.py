@@ -1,5 +1,6 @@
 """證交所（rwd 端點）解析。偶爾回空字串或「沒有符合條件的資料」，重打即成功。"""
 from __future__ import annotations
+import re
 import time
 from ..util import NotYet, SourceError, num, rnd, ymd, iso
 
@@ -100,8 +101,12 @@ def sector_idx(ctx):
         for r in t.get("data", []):
             k = SECTOR_ROWS.get(r[0]) if r else None
             if k and k not in got:
-                sign = -1 if "-" in str(r[2]) else 1
-                got[k] = {"close": num(r[1]), "chg": sign * num(r[3]), "chg_pct": sign * abs(num(r[4]))}
+                mark = re.sub(r"<[^>]*>", "", str(r[2])).strip()    # 方向欄是 HTML，只看去掉標籤後的符號，樣式名裡的連字號不算（Codex 稽核 2026-12-09）
+                c, chg, pct = num(r[1]), num(r[3]), num(r[4])
+                if None in (c, chg, pct) or mark not in ("+", "-", "", "X"):
+                    raise SourceError(f"MI_INDEX 「{r[0]}」數值或漲跌符號不合格式（{mark!r}）")
+                sign = -1 if mark == "-" else 1
+                got[k] = {"close": c, "chg": sign * abs(chg), "chg_pct": sign * abs(pct)}
     miss = [n for n, k in SECTOR_ROWS.items() if k not in got]
     if miss:
         raise SourceError("MI_INDEX 找不到指數列：" + "、".join(miss))

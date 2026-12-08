@@ -334,6 +334,8 @@ def main(argv=None, http=None) -> int:
                 used_prev.append(name)
                 continue
         if a.no_direct:
+            if e and e.get("status") in DONE and (stale or e.get("asof") != tgt):
+                e = {**e, "status": "stale", "status_orig": e.get("status")}   # 舊值不能帶著 ok 狀態交出去，讀取端會當成今天的資料（Codex 稽核 2026-12-09）
             out_items[name] = e or {"status": "missing", "asof": None}
             (opt_missing if name in optional else missing).append(name)
             continue
