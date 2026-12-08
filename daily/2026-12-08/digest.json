@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-08T16:17:07+08:00",
- "snapshot_id": "9b8781f0",
+ "generated_at": "2026-12-08T16:32:56+08:00",
+ "snapshot_id": "a9281c94",
  "calendar": {
   "tw_last": "2026-12-08",
   "tw_prev": "2026-12-07",
@@ -263,8 +263,25 @@
    }
   },
   "large_traders": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "TAIFEX:largeTraderFutDown（CSV 備援，OpenAPI 尚未更新到目標日）",
+   "v": {
+    "scope": "TX+MTX/4 全部月份",
+    "all": {
+     "top5_buy": 94058,
+     "top5_sell": 58630,
+     "top10_buy": 105203,
+     "top10_sell": 87799
+    },
+    "specific": {
+     "top5_buy": 94058,
+     "top5_sell": 58630,
+     "top10_buy": 103577,
+     "top10_sell": 87799
+    },
+    "market_oi": 135915
+   }
   },
   "vix": {
    "asof": "2026-12-08",
@@ -7623,8 +7640,15 @@
    "asof": null
   },
   "usd_twd": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "FinMind:TaiwanExchangeRate",
+   "v": {
+    "spot_buy": 32.94,
+    "spot_sell": 33.04,
+    "mid": 32.99
+   },
+   "label": "臺灣銀行牌告即期匯率"
   },
   "tx_night": {
    "asof": "2026-12-08",
