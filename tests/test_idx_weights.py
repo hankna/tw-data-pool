@@ -285,14 +285,15 @@ def test_parse_rejects_duplicate_code_even_if_later_row_is_valid():
         W.parse(bad_then_good)
 
 
-def test_older_source_cannot_overwrite_when_existing_has_mixed_dates():
-    import pytest
+def test_mixed_date_csv_is_corrupt_and_gets_replaced_even_by_older_snapshot():
+    """日期不一致的既有檔是壞檔（正常寫入是整份原子替換，不會混日期）：允許以一致的快照整份取代。"""
     st = Store(tempfile.mkdtemp())
     W.write(st, "2026-12-02", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}])
     p = st.root / "series" / "idx_weights.csv"
-    p.write_text(p.read_text("utf-8") + "2026-11-10,2317,b,1.0,\n", "utf-8")   # 日期不一致的既有檔
-    with pytest.raises(ValueError):                                   # 仍以最新有效日期為基準，不被更舊快照蓋掉
-        W.replace_if_newer(st, "2026-11-30", [{"code": "2330", "name": "a", "weight_pct": 1.0, "industry": ""}], dt.date(2026, 12, 3))
+    p.write_text(p.read_text("utf-8") + "2026-11-10,2317,b,1.0,\n", "utf-8")
+    h = FakeHttp()                                                    # 來源回 11/30，早於壞檔中的 12/02
+    assert W.ensure(h, st, dt.date(2026, 12, 3)) and h.n == 1
+    assert {r["date"] for r in W.read(st)} == {"2026-11-30"}         # 壞檔被一致快照取代，不會卡住
 
 
 def test_marker_written_atomically_without_leftover_temp_files():
