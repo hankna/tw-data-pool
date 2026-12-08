@@ -224,4 +224,6 @@ date,item,first_ok_at,src
 2026-12-07,usd_twd,2026-12-07T17:32:13+08:00,FinMind:TaiwanExchangeRate
 2026-12-07,vix,2026-12-07T17:32:13+08:00,TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt
 2026-12-08,sector_idx,2026-12-08T14:12:09+08:00,TWSE:MI_INDEX
+2026-12-08,taiex,2026-12-08T15:05:05+08:00,FinMind:TaiwanStockPrice
+2026-12-08,tpex,2026-12-08T15:05:05+08:00,FinMind:TaiwanStockPrice
 2026-12-08,tx_night,2026-12-08T05:50:32+08:00,TAIFEX:futDataDown
