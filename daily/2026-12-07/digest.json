@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-08T07:42:11+08:00",
- "snapshot_id": "001be4b3",
+ "generated_at": "2026-12-08T08:12:08+08:00",
+ "snapshot_id": "a59af451",
  "calendar": {
   "tw_last": "2026-12-07",
   "tw_prev": "2026-12-04",
@@ -7449,8 +7449,31 @@
    }
   },
   "us_stock": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-07",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "NVDA": {
+     "close": 130.87,
+     "chg_pct": -5.72
+    },
+    "TSM": {
+     "close": 340.8,
+     "chg_pct": -4.91
+    },
+    "AMD": {
+     "close": 428.69,
+     "chg_pct": -4.98
+    },
+    "AVGO": {
+     "close": 310.22,
+     "chg_pct": -2.19
+    },
+    "MU": {
+     "close": 678.12,
+     "chg_pct": -6.73
+    }
+   }
   },
   "us_vix": {
    "asof": "2026-12-07",
