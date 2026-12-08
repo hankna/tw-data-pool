@@ -124,3 +124,28 @@ def test_fallback_gate_skips_no_fallback(tmp_path):
     (tmp_path / "latest" / "digest.json").write_text(json.dumps({"items": items}), encoding="utf-8")
     now = dt.datetime(2026, 12, 8, 21, 52, tzinfo=TW)
     assert "tx_night_live" not in fg.incomplete(tmp_path, now)
+
+
+def test_panhou_profile_reads_it_after_tx_day_as_optional():
+    """盤後總覽讀取清單：排在 tx_day 之後（讀穿時才核對得到近月契約），而且是選用項目。"""
+    prof = dg.load_catalog()["profiles"]["panhou"]
+    need = prof["need"]
+    assert need.index("tx_day") < need.index("tx_night_live")
+    assert set(prof.get("optional", [])) <= set(need) and "tx_night_live" in prof["optional"]
+
+
+def test_optional_missing_does_not_change_exit_code(capsys):
+    """時窗外（18:23）讀盤後：夜盤價取不到，列在 optional_missing，不進 missing、不改結束碼。"""
+    import tempfile
+    from pathlib import Path
+    from tests.test_optstruct import FixtureHttp, build
+    from tools import pool_read
+    _, d = build()
+    f = tempfile.mktemp()
+    code = pool_read.main(["--profile", "panhou", "--date", "2026-11-20", "--out", f, "--data-dir", d,
+                           "--now", "2026-11-20T18:23:00"], http=FixtureHttp())
+    r = json.loads(Path(f).read_text("utf-8"))
+    assert code in (0, 1)
+    assert "tx_night_live" in r["read"]["optional_missing"] and "tx_night_live" not in r["read"]["missing"]
+    assert r["items"]["tx_night_live"]["status"] != "ok"
+    assert "選用項目未取得" in capsys.readouterr().out

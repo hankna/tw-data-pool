@@ -469,6 +469,7 @@
     "fut_inst",
     "opt_inst",
     "tx_day",
+    "tx_night_live",
     "txo_oi",
     "pc_ratio",
     "large_traders",
@@ -478,6 +479,9 @@
     "opt_struct",
     "fut_flow",
     "fut_retail"
+   ],
+   "optional": [
+    "tx_night_live"
    ],
    "allow_prev": [
     "margin"

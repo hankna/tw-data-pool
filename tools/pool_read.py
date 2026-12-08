@@ -305,6 +305,10 @@ def main(argv=None, http=None) -> int:
             notes.append(f"資料池已過期（{age:.0f} 小時前產生）")
     ctx = Ctx(http=http, cal=cal, now=now, days=days, series=_SeriesReader(a.data_dir))
     out_items, via_direct, missing, used_prev = {}, [], [], []
+    # optional：只在固定時窗取得的項目（tx_night_live 只有 21:15～22:00），時窗外本來就不會有。照樣讀、照樣讀穿，
+    # 缺了另列 optional_missing，不算進缺項與結束碼，報告端不必另外補抓（2026-12-08 判決層第 2 版）
+    optional = set(prof.get("optional", []))
+    opt_direct, opt_missing = [], []
     for name in prof["need"]:
         cfg = cat["items"][name]
         tgt = dg._target(cfg["group"], cal)
@@ -331,17 +335,17 @@ def main(argv=None, http=None) -> int:
                 continue
         if a.no_direct:
             out_items[name] = e or {"status": "missing", "asof": None}
-            missing.append(name)
+            (opt_missing if name in optional else missing).append(name)
             continue
         r = dg.resolve(name, cfg, ctx, cat.get("source_policy", "official_first"))
         ctx.items[name] = r
         if r["status"] in DONE:
             out_items[name] = {**r, "via": "direct"}
-            via_direct.append(name)
+            (opt_direct if name in optional else via_direct).append(name)
         else:
             old = e if (e and e.get("status") in DONE) else None
             out_items[name] = {**r, "via": "none", **({"stale": {"asof": old["asof"], "v": old.get("v")}} if old else {})}
-            missing.append(name)
+            (opt_missing if name in optional else missing).append(name)
 
     for e in out_items.values():
         if e.get("src"):
@@ -444,7 +448,7 @@ def main(argv=None, http=None) -> int:
         "taiex_hist_cols": ["date", "open", "high", "low", "close"],
         "health": health,
         "read": {"exit": ex, "via_direct": via_direct, "missing": missing, "late": late, "late_filled": late_filled,
-                 "notes": notes},
+                 "optional_direct": opt_direct, "optional_missing": opt_missing, "notes": notes},
     }
     Path(a.out).write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", "utf-8")
 
@@ -466,6 +470,8 @@ def main(argv=None, http=None) -> int:
         print("讀穿補齊：" + "、".join(via_direct))
     if missing:
         print("缺：" + "、".join(missing))
+    if opt_missing:
+        print("選用項目未取得（時窗外或來源失敗，不必補抓）：" + "、".join(opt_missing))
     if result["health"] and result["health"].get("alert"):
         print("警示：health.alert=true；" + "；".join(result["health"].get("notes", [])[:2]))
     return ex
