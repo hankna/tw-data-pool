@@ -4,6 +4,8 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import json
+import re
 from .. import txo as txo_mod
 from ..util import NotYet, SourceError, num, rnd, ymd, iso, parse_date
 
@@ -265,6 +267,62 @@ def tx_night(ctx):
     return {"trading_date": iso(N), "session": ctx.cal["_night_session"], "contract": r[2].strip(),
             "open": num(r[3]), "high": num(r[4]), "low": num(r[5]), "close": num(r[6]), "chg": num(r[7]),
             "chg_pct": num(r[8]), "volume": _i(r[9])}, N
+
+
+MIS = "https://mis.taifex.com.tw/futures/api/getQuoteList"
+_MON = "ABCDEFGHIJKL"
+
+
+def _mis_contract(symbol: str, D) -> str | None:
+    """行情網站代號 TXF<月份字母><年尾數>-M（例如 TXFL6-M）換成 6 碼契約月份 202612。年份取離 D 最近、不早於 D 年的那一年。"""
+    m = re.fullmatch(r"TXF([A-L])(\d)-M", symbol or "")
+    if not m:
+        return None
+    mon = _MON.index(m.group(1)) + 1
+    y = D.year - D.year % 10 + int(m.group(2))
+    if y < D.year:
+        y += 10
+    return f"{y}{mon:02d}"
+
+
+def tx_night_live(ctx):
+    """台指期夜盤即時價（2026-12-08 判決層第 2 版：盤後總覽的明日判斷要扣掉夜盤已經走掉的部分）。
+    只在資料日 D 當晚 21:00～23:59 取：太早夜盤剛開、隔天清晨取到的是整段夜盤的收盤，都不是要的那個時點。
+    契約必須和同日的 tx_day 近月相同；成交日期是 D、成交時間在 15:00 之後、累計成交量大於 0，才接受。"""
+    D = ctx.d("tw_last")
+    tw = dt.timezone(dt.timedelta(hours=8))
+    now = ctx.now.astimezone(tw) if ctx.now.tzinfo else ctx.now
+    if now.date() != D or now.time() < dt.time(21, 0):
+        raise NotYet(f"夜盤即時價只在 {iso(D)} 21:00～23:59 取")
+    day = ctx.items.get("tx_day") or {}
+    if day.get("status") not in ("ok", "conflict") or day.get("asof") != iso(D):
+        raise NotYet("tx_day 尚未就緒，核對不了近月契約")
+    want = str(day["v"]["contract"])
+    q = {"MarketType": "1", "SymbolType": "F", "KindID": "1", "CID": "TXF", "ExpireMonth": "", "RowSize": "全部",
+         "PageNo": "", "SortColumn": "", "AscDesc": "A"}
+    raw = ctx.http.bytes(MIS, body=json.dumps(q, ensure_ascii=False).encode("utf-8"),
+                         headers={"Content-Type": "application/json"})
+    try:
+        d = json.loads(raw.decode("utf-8-sig"))
+    except ValueError:
+        raise SourceError("期交所行情網站回應不是 JSON") from None
+    if str(d.get("RtCode")) != "0":
+        raise SourceError(f"期交所行情網站 RtCode {d.get('RtCode')}")
+    rows = ((d.get("RtData") or {}).get("QuoteList")) or []
+    hit = [r for r in rows if _mis_contract(r.get("SymbolID"), D) == want]
+    if not hit:
+        raise SourceError(f"期交所行情網站沒有近月 {want} 的夜盤報價")
+    r = hit[0]
+    px, vol, t, cd = num(r.get("CLastPrice")), _i(r.get("CTotalVolume")), str(r.get("CTime") or ""), str(r.get("CDate") or "")
+    if cd != iso(D).replace("-", ""):
+        raise SourceError(f"夜盤報價日期 {cd} 不是 {iso(D)}")
+    if not (px and px > 0 and vol and vol > 0 and re.fullmatch(r"\d{6}", t) and "150000" <= t <= "235959"):
+        raise NotYet("夜盤還沒有成交或時間不符")
+    hhmmss = f"{t[:2]}:{t[2:4]}:{t[4:]}"
+    if hhmmss > now.strftime("%H:%M:%S"):
+        raise SourceError(f"夜盤成交時間 {hhmmss} 晚於取得時間")
+    return {"contract": want, "price": px, "time": hhmmss, "volume": vol, "ref": num(r.get("CRefPrice")),
+            "day_close": day["v"].get("close"), "fetched_at": now.strftime("%H:%M:%S")}, D
 
 
 def txo_rows(ctx):

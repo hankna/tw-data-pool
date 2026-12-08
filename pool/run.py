@@ -75,6 +75,12 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str):
     if (e := g("margin")):
         v = e["v"]
         store.upsert("margin_daily", [{"date": e["asof"], "balance_bn": v["balance_bn"], "short_balance": v["short_balance"]}])
+    if (e := g("tx_night_live")):
+        try:                            # 判決層第 2 版估夜盤占比要用到的逐日紀錄
+            store.upsert("tx_night_live", [{"date": e["asof"], **{k: e["v"].get(k) for k in
+                                            ("contract", "price", "time", "volume", "day_close", "fetched_at")}}])
+        except Exception as ex:  # noqa: BLE001
+            print(f"[序列] tx_night_live 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (e := g("opt_struct")):
         store.upsert("opt_struct", [_opt_row(e["asof"], e["v"])])
     avail = [{"date": e["asof"], "item": n, "first_ok_at": now_iso, "src": e.get("src", "")}

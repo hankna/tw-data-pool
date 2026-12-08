@@ -131,6 +131,7 @@ REG = {
     "opt_inst": {"TAIFEX": taifex.opt_inst, "FinMind": finmind.opt_inst},
     "tx_day": {"TAIFEX": taifex.tx_day, "FinMind": finmind.tx_day},
     "tx_night": {"TAIFEX": taifex.tx_night, "FinMind": finmind.tx_night},
+    "tx_night_live": {"TAIFEX": taifex.tx_night_live},
     "txo_oi": {"FinMind": _txo_fm, "TAIFEX": _txo_tf},
     "pc_ratio": {"TAIFEX": taifex.pc_ratio, "derived": _pc_derived},
     "large_traders": {"TAIFEX": taifex.large_traders},

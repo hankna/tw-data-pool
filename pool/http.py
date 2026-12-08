@@ -19,6 +19,7 @@ ALLOWED = {
     "rate.bot.com.tw",
     "home.treasury.gov",      # 美國財政部：公債殖利率曲線
     "cdn-api.cboe.com",       # Cboe：VIX 每日歷史檔
+    "mis.taifex.com.tw",      # 期交所行情網站：台指期夜盤即時價（tx_night_live，判決層盤後總覽用）
 }
 MAX_BYTES = 8 * 1024 * 1024
 FINMIND = "https://api.finmindtrade.com/api/v4/data"
@@ -60,13 +61,13 @@ class Http:
 
     # ---- 底層 ----
     def bytes(self, url: str, params: dict | None = None, post: dict | None = None,
-              headers: dict | None = None) -> bytes:
+              headers: dict | None = None, body: bytes | None = None) -> bytes:
         if params:
             url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
         host = urllib.parse.urlsplit(url).hostname
         if host not in ALLOWED:
             raise SourceError(f"網域不在白名單：{host}")
-        data = urllib.parse.urlencode(post).encode() if post else None
+        data = urllib.parse.urlencode(post).encode() if post else body    # body：原樣送出的內容（JSON 介面用）
         last = None
         for i in range(self.retries + 1):
             try:
