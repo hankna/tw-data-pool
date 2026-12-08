@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-08T16:32:56+08:00",
- "snapshot_id": "a9281c94",
+ "generated_at": "2026-12-08T17:32:09+08:00",
+ "snapshot_id": "916f0b90",
  "calendar": {
   "tw_last": "2026-12-08",
   "tw_prev": "2026-12-07",
@@ -7666,6 +7666,10 @@
     "chg_pct": -0.97,
     "volume": 41678
    }
+  },
+  "tx_night_live": {
+   "status": "pending",
+   "asof": null
   },
   "us_index": {
    "asof": "2026-12-07",
