@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-08T15:05:05+08:00",
- "snapshot_id": "9fa9f7a4",
+ "generated_at": "2026-12-08T15:22:08+08:00",
+ "snapshot_id": "d42cdb6b",
  "calendar": {
   "tw_last": "2026-12-08",
   "tw_prev": "2026-12-07",
@@ -71,8 +71,18 @@
    }
   },
   "inst_spot": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "TWSE:BFI82U",
+   "v": {
+    "foreign_bn": -249.46,
+    "trust_bn": -50.54,
+    "dealer_bn": 18.16,
+    "dealer_self_bn": 10.0,
+    "dealer_hedge_bn": 8.16,
+    "total_bn": -281.84
+   },
+   "xcheck": "match"
   },
   "fut_inst": {
    "status": "pending",
@@ -252,8 +262,6 @@
   "bad": [],
   "clock_late": false,
   "token": "valid",
-  "notes": [
-   "修訂重抓略過（應於 12-08 05:12 執行，執行時目標日已換），前一交易日的修訂未檢查"
-  ]
+  "notes": []
  }
 }
