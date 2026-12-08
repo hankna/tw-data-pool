@@ -228,8 +228,10 @@ date,item,first_ok_at,src
 2026-12-08,fut_retail,2026-12-08T15:50:09+08:00,TAIFEX:futContractsDateDown+futDataDown
 2026-12-08,inst_spot,2026-12-08T15:22:08+08:00,TWSE:BFI82U
 2026-12-08,opt_inst,2026-12-08T15:50:09+08:00,FinMind:TaiwanOptionInstitutionalInvestors
+2026-12-08,pc_ratio,2026-12-08T16:09:18+08:00,derived:txo_oi（排除當日到期）
 2026-12-08,sector_idx,2026-12-08T14:12:09+08:00,TWSE:MI_INDEX
 2026-12-08,taiex,2026-12-08T15:05:05+08:00,FinMind:TaiwanStockPrice
 2026-12-08,tpex,2026-12-08T15:05:05+08:00,FinMind:TaiwanStockPrice
 2026-12-08,tx_day,2026-12-08T15:50:09+08:00,TAIFEX:futDataDown
 2026-12-08,tx_night,2026-12-08T05:50:32+08:00,TAIFEX:futDataDown
+2026-12-08,txo_oi,2026-12-08T16:09:18+08:00,FinMind:TaiwanOptionDaily

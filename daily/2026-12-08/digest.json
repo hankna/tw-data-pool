@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-08T15:50:09+08:00",
- "snapshot_id": "34e460c5",
+ "generated_at": "2026-12-08T16:09:18+08:00",
+ "snapshot_id": "be2d06b6",
  "calendar": {
   "tw_last": "2026-12-08",
   "tw_prev": "2026-12-07",
@@ -175,12 +175,92 @@
    }
   },
   "txo_oi": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "FinMind:TaiwanOptionDaily",
+   "v": {
+    "expiring_today": [],
+    "monthly": "202612",
+    "weekly": "202612W2",
+    "top": {
+     "202612": {
+      "call": [
+       [
+        50000,
+        2778
+       ],
+       [
+        49000,
+        2775
+       ],
+       [
+        42000,
+        1703
+       ]
+      ],
+      "put": [
+       [
+        25200,
+        4248
+       ],
+       [
+        49800,
+        3399
+       ],
+       [
+        30000,
+        1956
+       ]
+      ]
+     },
+     "202612W2": {
+      "call": [
+       [
+        40800,
+        7281
+       ],
+       [
+        40700,
+        6400
+       ],
+       [
+        42000,
+        5051
+       ]
+      ],
+      "put": [
+       [
+        34300,
+        2767
+       ],
+       [
+        38000,
+        2381
+       ],
+       [
+        37000,
+        2036
+       ]
+      ]
+     }
+    },
+    "oi_sum_excl_expiring": {
+     "call": 161354,
+     "put": 81589
+    }
+   },
+   "xcheck": "n/a"
   },
   "pc_ratio": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "derived:txo_oi（排除當日到期）",
+   "v": {
+    "oi_pct": 50.57,
+    "vol_pct": null,
+    "put_oi": 81589,
+    "call_oi": 161354
+   }
   },
   "large_traders": {
    "status": "pending",
