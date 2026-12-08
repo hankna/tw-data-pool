@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-08T15:22:08+08:00",
- "snapshot_id": "d42cdb6b",
+ "generated_at": "2026-12-08T15:50:09+08:00",
+ "snapshot_id": "34e460c5",
  "calendar": {
   "tw_last": "2026-12-08",
   "tw_prev": "2026-12-07",
@@ -85,24 +85,94 @@
    "xcheck": "match"
   },
   "fut_inst": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "TAIFEX:futContractsDateDown",
+   "v": {
+    "dealer": {
+     "net_oi": -1790,
+     "chg": 130
+    },
+    "trust": {
+     "net_oi": 96981,
+     "chg": -55
+    },
+    "foreign": {
+     "net_oi": -97085,
+     "chg": -107
+    }
+   },
+   "xcheck": "match"
   },
   "fut_flow": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "TAIFEX:futContractsDateDown",
+   "v": {
+    "buy_lots": 61918,
+    "buy_k": 481118506,
+    "sell_lots": 62007,
+    "sell_k": 481939224,
+    "net_oi": -97085
+   }
   },
   "fut_retail": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "TAIFEX:futContractsDateDown+futDataDown",
+   "v": {
+    "tx": {
+     "inst_net_oi": -1894,
+     "market_oi": 127763,
+     "retail_net": 1894,
+     "retail_pct": 1.48,
+     "chg_pct": 0.02
+    },
+    "mtx": {
+     "inst_net_oi": 4291,
+     "market_oi": 35624,
+     "retail_net": -4291,
+     "retail_pct": -12.05,
+     "chg_pct": 2.94
+    },
+    "tmf": {
+     "inst_net_oi": -28828,
+     "market_oi": 89526,
+     "retail_net": 28828,
+     "retail_pct": 32.2,
+     "chg_pct": -4.99
+    }
+   }
   },
   "opt_inst": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "FinMind:TaiwanOptionInstitutionalInvestors",
+   "v": {
+    "foreign": {
+     "call_net_oi": 17436,
+     "call_net_oi_amt_k": 293870,
+     "put_net_oi": 684,
+     "put_net_oi_amt_k": 45482
+    }
+   }
   },
   "tx_day": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-08",
+   "status": "ok",
+   "src": "TAIFEX:futDataDown",
+   "v": {
+    "contract": "202612",
+    "open": 38800.0,
+    "high": 39267.0,
+    "low": 38337.0,
+    "close": 39069.0,
+    "settle": 39043.0,
+    "chg": 158.0,
+    "volume": 57428,
+    "oi": 123179,
+    "basis": 92.19
+   }
   },
   "txo_oi": {
    "status": "pending",
@@ -254,7 +324,20 @@
     38976.81
    ]
   ],
-  "fi_cost": null,
+  "fi_cost": {
+   "method": "加權平均成本法：淨部位增加時以外資當天買進或賣出的成交均價入帳，減少時成本不變（只算臺股期貨）",
+   "start": "2024-11-27",
+   "net_oi": -97085,
+   "avg_cost": 43685.0,
+   "alt_start": "2025-12-08",
+   "alt_cost": 43688.0,
+   "gap_pct": 0.01,
+   "confidence": "高",
+   "per100_bn": -19.42,
+   "settle": 39043.0,
+   "unreal_bn": 901.41,
+   "distance_pts": 4642.0
+  },
   "vix_rank": null
  },
  "health": {
