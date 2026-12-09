@@ -9,7 +9,7 @@ import statistics
 from . import calendar as cal_mod, digest as dg
 from .http import Http
 from .run import load_days
-from .store import Store, SERIES
+from .store import Store, SERIES, _atomic_write, _csv_text
 from .util import parse_date
 
 
@@ -55,15 +55,14 @@ def archive_old_years(store: Store, today: dt.date):
         for y in sorted({parse_date(r["date"]).year for r in old}):
             p = store.root / "series" / "archive" / str(y) / f"{name}.csv"
             p.parent.mkdir(parents=True, exist_ok=True)
-            with open(p, "w", encoding="utf-8", newline="") as f:
-                w = csv.DictWriter(f, fieldnames=SERIES[name], lineterminator="\n")
-                w.writeheader()
-                w.writerows([r for r in old if parse_date(r["date"]).year == y])
+            merged = {}                                   # 已有封存先讀進來再合併，重跑不會把舊封存蓋成只剩新搬的幾列（2026-12-09 月稽核）
+            if p.exists():
+                with open(p, encoding="utf-8", newline="") as f:
+                    merged = {r["date"]: r for r in csv.DictReader(f)}
+            merged.update({r["date"]: r for r in old if parse_date(r["date"]).year == y})
+            _atomic_write(p, _csv_text(SERIES[name], [merged[k] for k in sorted(merged)]))
         keep = [r for r in rows if parse_date(r["date"]).year >= today.year - 1]   # 留前一年與今年，rv20 等才不斷
-        with open(store._path(name), "w", encoding="utf-8", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=SERIES[name], lineterminator="\n")
-            w.writeheader()
-            w.writerows(keep)
+        _atomic_write(store._path(name), _csv_text(SERIES[name], keep))
 
 
 def main(argv=None):

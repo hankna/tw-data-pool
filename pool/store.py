@@ -3,7 +3,9 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import json
+import io
 import os
+import re
 from pathlib import Path
 from .optstruct import SERIES_COLS as _OPT_COLS
 
@@ -28,6 +30,27 @@ RUN_LOG = ["run_at", "trigger", "scheduled_for", "delay_min", "filled", "pending
 KEEP_DAILY, KEEP_RUNLOG, KEEP_AVAIL_DAYS = 5, 300, 60
 
 
+
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _atomic_write(p: Path, text: str) -> None:
+    """同目錄暫存檔寫完、flush 後再 os.replace：寫到一半中斷不會留下半份檔（2026-12-09 月稽核）。"""
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, p)
+
+
+def _csv_text(cols, rows) -> str:
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=cols, lineterminator="\n", extrasaction="ignore")
+    w.writeheader()
+    w.writerows(rows)
+    return buf.getvalue()
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
@@ -41,16 +64,26 @@ class Store:
             return None
 
     def write_digest(self, digest: dict, data_date: str):
+        """寫逐日快照與 latest。補舊日（資料日早於已有的最新逐日快照）只寫逐日，不讓 latest 倒退；
+        清理只認 YYYY-MM-DD 的日期目錄，其他目錄不占留存名額、也不刪（2026-12-09 月稽核）。"""
         text = json.dumps(digest, ensure_ascii=False, indent=1, sort_keys=False) + "\n"
-        for rel in ("latest/digest.json", f"daily/{data_date}/digest.json"):
+        daily = self.root / "daily"
+        days = sorted(d.name for d in daily.iterdir() if d.is_dir() and _ISO.fullmatch(d.name)) if daily.exists() else []
+        rels = [f"daily/{data_date}/digest.json"]
+        if not days or data_date >= days[-1]:
+            rels.append("latest/digest.json")
+        for rel in rels:
             p = self.root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(text, "utf-8")
-        days = sorted(d.name for d in (self.root / "daily").iterdir() if d.is_dir())
+            _atomic_write(p, text)
+        days = sorted(d.name for d in daily.iterdir() if d.is_dir() and _ISO.fullmatch(d.name))
         for old in days[:-KEEP_DAILY]:
-            for f in (self.root / "daily" / old).iterdir():
-                f.unlink()
-            (self.root / "daily" / old).rmdir()
+            d = daily / old
+            for f in d.iterdir():
+                if f.is_file():
+                    f.unlink()
+            if not any(d.iterdir()):
+                d.rmdir()
 
     # ---- series ----
     def _path(self, name):
@@ -79,10 +112,7 @@ class Store:
             out = [r for r in out if r["date"] >= cutoff]
         p = self._path(name)
         p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "w", encoding="utf-8", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=cols, lineterminator="\n")
-            w.writeheader()
-            w.writerows(out)
+        _atomic_write(p, _csv_text(cols, out))
 
     # ---- run_log ----
     def log_run(self, row: dict):
@@ -95,7 +125,4 @@ class Store:
                 if r.fieldnames == RUN_LOG:
                     old = list(r)
         old.append({c: str(row.get(c, "")) for c in RUN_LOG})
-        with open(p, "w", encoding="utf-8", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=RUN_LOG, lineterminator="\n")
-            w.writeheader()
-            w.writerows(old[-KEEP_RUNLOG:])
+        _atomic_write(p, _csv_text(RUN_LOG, old[-KEEP_RUNLOG:]))

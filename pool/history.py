@@ -11,6 +11,7 @@ import csv
 import datetime as dt
 import io
 import json
+import statistics
 import sys
 from .sources import taifex
 from .util import SourceError, iso, num, rnd, parse_date
@@ -297,5 +298,5 @@ def vix_rank(vix_rows: list, d: str, rv20=None) -> dict | None:
     cur = win[-1]
     return {"close": cur, "pct": rnd(sum(1 for v in win if v <= cur) / len(win) * 100, 1),
             "window": "近一年" if len(win) >= VIX_WIN else f"近 {len(win)} 個交易日", "since": vals[-len(win)][0],
-            "lo": min(win), "hi": max(win), "median": rnd(sorted(win)[len(win) // 2], 2), "n": len(win),
+            "lo": min(win), "hi": max(win), "median": rnd(statistics.median(win), 2), "n": len(win),
             "vs_rv20": rnd(cur / rv20, 2) if rv20 else None}
