@@ -248,3 +248,4 @@ run_at,trigger,scheduled_for,delay_min,filled,pending,missing,conflict,seconds,n
 2026-12-09T21:52:08+08:00,clock,2026-12-09T21:52:00+08:00,0.1,0,0,0,0,1.9,
 2026-12-10T00:58:40+08:00,clock,,,0,0,0,0,7.0,
 2026-12-10T05:12:09+08:00,clock,2026-12-10T05:12:00+08:00,0.2,1,4,0,0,12.6,recheck=ok;taiex 修訂（rev 1）;inst_spot 修訂（rev 1）
+2026-12-10T06:02:08+08:00,clock,2026-12-10T06:02:00+08:00,0.1,1,3,0,0,3.3,
