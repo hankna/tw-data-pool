@@ -85,7 +85,12 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
         try:                            # 月結算日的最後結算價留成序列：當晚沒抓到、事後補跑該日（--date）也能讓命題帳本補結（#422）
             # first_ok_at 用實際時鐘（--date 補跑時 now 是該日 18:00 的視角，不能拿來當取得時間），同一筆值重寫時保留第一次
             old = next((r for r in store.rows("tx_final") if r["date"] == e["asof"]), None)
-            same = old and old["contract"] == str(f["contract"]) and old["settle"] == str(f["settle"]) and old.get("first_ok_at")
+            def _same_px(a, b):
+                try:
+                    return abs(float(a) - float(b)) < 1e-9
+                except (TypeError, ValueError):
+                    return False
+            same = old and old["contract"] == str(f["contract"]) and _same_px(old["settle"], f["settle"]) and old.get("first_ok_at")
             first = old["first_ok_at"] if same else (wall_iso or cal_mod.now_tw().isoformat(timespec="seconds"))
             store.upsert("tx_final", [{"date": e["asof"], "contract": f["contract"], "settle": f["settle"], "src": e.get("src", ""),
                                        "first_ok_at": first}])

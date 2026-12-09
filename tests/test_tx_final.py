@@ -132,23 +132,33 @@ def test_tx_final_series_written_and_backfill_kept(tmp_path):
                                     "first_ok_at": "2026-12-17T19:05:00+08:00"}]
 
 
-def test_cli_date_runs_as_that_day(monkeypatch, tmp_path):
-    """--date 2026-12-16 以該日 18:00 的視角跑 run（tw_last 指到 12/16），run 內一律呼叫 update_series 寫序列。"""
-    import inspect
+def test_cli_date_backfill_writes_tx_final(monkeypatch, tmp_path):
+    """--date 2026-12-16 走真正的 main → run → update_series：只替換交易日曆、來源解析與時鐘，
+    確認 tx_final.csv 寫出 date＝12/16、first_ok_at＝實際執行時間（12/17 晚間），且同價重寫（整數 vs 浮點）保留第一次。"""
     import pool.run as pr
-    assert "update_series(store, items" in inspect.getsource(pr.run)   # 真正的 run 一律寫序列（不分 --date）
-    seen = {}
-
-    def fake_run(http, store, now, **kw):
-        seen["now"] = now
-        return {"items": {}, "snapshot_id": "x", "health": {"alert": False}}
-    monkeypatch.setattr(pr, "run", fake_run)
+    from pool import calendar as cal_mod, digest as dg
+    days = [dt.date(2026, 12, x) for x in (14, 15, 16, 17, 18)]
+    monkeypatch.setattr(pr, "load_days", lambda http, store, today, refresh=False: days)
     monkeypatch.setattr(pr, "Http", lambda: None)
-    pr.main(["--date", "2026-12-16", "--data-dir", str(tmp_path)])
-    assert seen["now"].isoformat() == "2026-12-16T18:00:00+08:00"
-    from pool import calendar as cal_mod
-    days = [dt.date(2026, 12, x) for x in (15, 16, 17)]
-    assert cal_mod.compute(seen["now"], days)["tw_last"] == "2026-12-16"
+    cat = dg.load_catalog()
+    monkeypatch.setattr(dg, "load_catalog", lambda: {**cat, "items": {"tx_day": cat["items"]["tx_day"]}})
+    seen = []
+
+    def fake_resolve(name, cfg, ctx, policy):
+        seen.append(ctx.cal["tw_last"])
+        px = 23456 if len(seen) == 1 else 23456.0
+        return {"status": "ok", "asof": ctx.cal["tw_last"], "src": "TAIFEX",
+                "v": {"contract": "202701", "close": 23500.0, "final": {"contract": "202612", "settle": px}}}
+    monkeypatch.setattr(dg, "resolve", fake_resolve)
+    wall = ["2026-12-17T19:05:00+08:00"]
+    monkeypatch.setattr(cal_mod, "now_tw", lambda: dt.datetime.fromisoformat(wall[0]))
+    pr.main(["--date", "2026-12-16", "--data-dir", str(tmp_path), "--force"])
+    wall[0] = "2026-12-18T19:05:00+08:00"
+    pr.main(["--date", "2026-12-16", "--data-dir", str(tmp_path), "--force"])
+    assert seen == ["2026-12-16", "2026-12-16"]
+    from pool.store import Store
+    rows = Store(tmp_path).rows("tx_final")
+    assert [(r["date"], r["contract"], r["first_ok_at"]) for r in rows] == [("2026-12-16", "202612", "2026-12-17T19:05:00+08:00")]
 
 
 def test_finmind_missing_settlement_field_keeps_near():
