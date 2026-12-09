@@ -323,8 +323,10 @@ def tx_night_live(ctx):
         raise SourceError(f"夜盤沒有 21:00 之後的成交（成交時間 {t or '空白'}、量 {vol}）")
     hhmmss = f"{t[:2]}:{t[2:4]}:{t[4:]}"
     trade = dt.datetime.combine(D, dt.time(int(t[:2]), int(t[2:4]), int(t[4:])), tw)
-    if got.date() != D or not dt.time(21, 0) <= got.time() < dt.time(22, 2):   # 實際取得時刻也要在當晚取價時窗內（批次晚跑時不收 22:00 後的價，Codex 稽核 2026-12-09）
-        raise NotYet(f"夜盤即時價實際取得時刻 {got:%F %H:%M:%S} 不在 {iso(D)} 21:15～22:00 時窗")
+    # 實際取得時刻也要在當晚取價時窗 21:15～22:00 內；兩端各容許 2 分鐘時鐘誤差（伺服器時間與批次時鐘不同步），
+    # 批次晚跑時不收 22:02 之後取得的價（Codex 稽核 2026-12-09）
+    if got.date() != D or not dt.time(21, 13) <= got.time() < dt.time(22, 2):
+        raise NotYet(f"夜盤即時價實際取得時刻 {got:%F %H:%M:%S} 不在 {iso(D)} 21:15～22:00（各容許 2 分鐘時鐘誤差）")
     if trade > got + dt.timedelta(minutes=2):
         raise SourceError(f"夜盤成交時間 {hhmmss} 晚於取得時間 {got:%H:%M:%S}")
     return {"contract": want, "price": px, "time": hhmmss, "volume": vol, "ref": num(r.get("CRefPrice")),

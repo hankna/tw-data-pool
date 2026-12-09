@@ -105,8 +105,11 @@ def sector_idx(ctx):
                 c, chg, pct = num(r[1]), num(r[3]), num(r[4])
                 if None in (c, chg, pct) or mark not in ("+", "-", "", "X"):
                     raise SourceError(f"MI_INDEX 「{r[0]}」數值或漲跌符號不合格式（{mark!r}）")
-                sign = -1 if mark == "-" else 1
-                got[k] = {"close": c, "chg": sign * abs(chg), "chg_pct": sign * abs(pct)}
+                if mark in ("+", "-"):                               # 有方向符號：數值欄是絕對值，照符號定正負
+                    sign = -1 if mark == "-" else 1
+                    got[k] = {"close": c, "chg": sign * abs(chg), "chg_pct": sign * abs(pct)}
+                else:                                                # 空白或 X（不比價）：數值照來源原樣，不強迫成正（Codex 複核 2026-12-09）
+                    got[k] = {"close": c, "chg": chg, "chg_pct": pct}
     miss = [n for n, k in SECTOR_ROWS.items() if k not in got]
     if miss:
         raise SourceError("MI_INDEX 找不到指數列：" + "、".join(miss))
