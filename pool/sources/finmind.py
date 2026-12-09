@@ -137,7 +137,7 @@ def tx_day(ctx):
     out = {"contract": r["contract_date"], "open": r["open"], "high": r["max"], "low": r["min"], "close": r["close"],
            "settle": r["settlement_price"], "chg": r["spread"], "volume": r["volume"], "oi": r["open_interest"],
            "basis": rnd(r["close"] - tc) if tc is not None else None}
-    z = _final_price(f["settlement_price"] if f is not None else None)
+    z = _final_price(f.get("settlement_price") if f is not None else None)
     if z is not None:   # 月結算日另記到期契約的最後結算價（#422）；格式異常就不記，近月欄位照常輸出
         out["final"] = {"contract": f["contract_date"], "settle": z}
     return out, D

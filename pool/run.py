@@ -36,7 +36,7 @@ def load_days(http, store: Store, today: dt.date, refresh: bool = False):
     return days
 
 
-def update_series(store: Store, items: dict, side: dict, now_iso: str):
+def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso: str | None = None):
     if side.get("taiex_hist"):
         store.upsert("taiex_daily", [dict(zip(("date", "open", "high", "low", "close", "turnover_bn"), r)) for r in side["taiex_hist"]])
     g = lambda n: items.get(n, {}) if items.get(n, {}).get("status") in DONE else None
@@ -83,7 +83,12 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str):
             print(f"[序列] tx_night_live 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (e := g("tx_day")) and (f := (e.get("v") or {}).get("final")):
         try:                            # 月結算日的最後結算價留成序列：當晚沒抓到、事後補跑該日（--date）也能讓命題帳本補結（#422）
-            store.upsert("tx_final", [{"date": e["asof"], "contract": f["contract"], "settle": f["settle"], "src": e.get("src", "")}])
+            # first_ok_at 用實際時鐘（--date 補跑時 now 是該日 18:00 的視角，不能拿來當取得時間），同一筆值重寫時保留第一次
+            old = next((r for r in store.rows("tx_final") if r["date"] == e["asof"]), None)
+            same = old and old["contract"] == str(f["contract"]) and old["settle"] == str(f["settle"]) and old.get("first_ok_at")
+            first = old["first_ok_at"] if same else (wall_iso or cal_mod.now_tw().isoformat(timespec="seconds"))
+            store.upsert("tx_final", [{"date": e["asof"], "contract": f["contract"], "settle": f["settle"], "src": e.get("src", ""),
+                                       "first_ok_at": first}])
         except Exception as ex:  # noqa: BLE001
             print(f"[序列] tx_final 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (e := g("opt_struct")):

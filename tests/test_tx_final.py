@@ -97,9 +97,9 @@ def _fm_ctx(rows):
 
 
 def test_finmind_tx_day_final_and_near():
-    rows = [_fm_row("202612", 23456.0, 9000, 23450.0), _fm_row("202701", 23520.0, 8000, 23510.0),
+    rows = [_fm_row("202612", 23300.0, 9000, 23300.0, date="2026-12-15"),     # 前一日列放最前，攔日期過濾被移除
             _fm_row("202612", 23460.0, 10, 23455.0, session="after_market"),
-            _fm_row("202612", 23300.0, 9000, 23300.0, date="2026-12-15")]
+            _fm_row("202612", 23456.0, 9000, 23450.0), _fm_row("202701", 23520.0, 8000, 23510.0)]
     v, asof = finmind.tx_day(_fm_ctx(rows))
     assert asof == D16
     assert v["contract"] == "202701" and v["settle"] == 23520.0 and v["basis"] == 110.0
@@ -124,6 +124,49 @@ def test_tx_final_series_written_and_backfill_kept(tmp_path):
     st = Store(tmp_path)
     items = {"tx_day": {"status": "ok", "asof": "2026-12-16", "src": "TAIFEX", "v": {"contract": "202701",
                                                                                       "final": {"contract": "202612", "settle": 23456.0}}}}
-    update_series(st, items, {}, "2026-12-17T18:00:00+08:00")
+    # --date 補跑：now 是 12/16 18:00 的視角，取得時間要記實際時鐘（12/17 晚間）
+    update_series(st, items, {}, "2026-12-16T18:00:00+08:00", wall_iso="2026-12-17T19:05:00+08:00")
     update_series(st, {"tx_day": {"status": "ok", "asof": "2026-12-17", "v": {"contract": "202701"}}}, {}, "x")
-    assert st.rows("tx_final") == [{"date": "2026-12-16", "contract": "202612", "settle": "23456.0", "src": "TAIFEX"}]
+    update_series(st, items, {}, "2026-12-16T18:00:00+08:00", wall_iso="2026-12-18T19:05:00+08:00")   # 同值重寫保留第一次
+    assert st.rows("tx_final") == [{"date": "2026-12-16", "contract": "202612", "settle": "23456.0", "src": "TAIFEX",
+                                    "first_ok_at": "2026-12-17T19:05:00+08:00"}]
+
+
+def test_cli_date_runs_as_that_day(monkeypatch, tmp_path):
+    """--date 2026-12-16 以該日 18:00 的視角跑 run（tw_last 指到 12/16），run 內一律呼叫 update_series 寫序列。"""
+    import inspect
+    import pool.run as pr
+    assert "update_series(store, items" in inspect.getsource(pr.run)   # 真正的 run 一律寫序列（不分 --date）
+    seen = {}
+
+    def fake_run(http, store, now, **kw):
+        seen["now"] = now
+        return {"items": {}, "snapshot_id": "x", "health": {"alert": False}}
+    monkeypatch.setattr(pr, "run", fake_run)
+    monkeypatch.setattr(pr, "Http", lambda: None)
+    pr.main(["--date", "2026-12-16", "--data-dir", str(tmp_path)])
+    assert seen["now"].isoformat() == "2026-12-16T18:00:00+08:00"
+    from pool import calendar as cal_mod
+    days = [dt.date(2026, 12, x) for x in (15, 16, 17)]
+    assert cal_mod.compute(seen["now"], days)["tw_last"] == "2026-12-16"
+
+
+def test_finmind_missing_settlement_field_keeps_near():
+    a = _fm_row("202612", 1.0, 9000, 23450.0)
+    del a["settlement_price"]
+    v, _ = finmind.tx_day(_fm_ctx([a, _fm_row("202701", 23520.0, 8000, 23510.0)]))
+    assert v["contract"] == "202701" and "final" not in v
+
+
+def test_finmind_holiday_deferred_and_prior_day_only():
+    # 12/16 休市：12/17 才是 202612 的最後結算日
+    c = Ctx(http=None, cal={"tw_last": "2026-12-17"}, now=dt.datetime(2026, 12, 17, 18),
+            days=[dt.date(2026, 12, x) for x in (14, 15, 17, 18)])
+    rows = [_fm_row("202612", 23300.0, 9000, 23300.0, date="2026-12-15"),
+            _fm_row("202612", 23456.0, 9000, 23450.0, date="2026-12-17"), _fm_row("202701", 23520.0, 8000, 23510.0, date="2026-12-17")]
+    c._cache[("fm", "TaiwanFuturesDaily", "TX", "2026-12-14", "2026-12-18")] = rows
+    c.items["taiex"] = {"v": {"close": 23400.0}}
+    assert finmind.tx_day(c)[0]["final"] == {"contract": "202612", "settle": 23456.0}
+    # 只有前一日的到期列（當日缺）：不得拿前一日的結算價當最後結算價
+    c2 = _fm_ctx([_fm_row("202612", 23300.0, 9000, 23300.0, date="2026-12-15"), _fm_row("202701", 23520.0, 8000, 23510.0)])
+    assert "final" not in finmind.tx_day(c2)[0]
