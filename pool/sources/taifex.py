@@ -3,6 +3,7 @@ optDataDown（CSV，Big5，收盤後當天公布）、VIX 月檔。"""
 from __future__ import annotations
 import csv
 import datetime as dt
+import math
 import io
 import json
 import re
@@ -270,8 +271,9 @@ def tx_day(ctx):
            "settle": num(r[10]), "chg": num(r[7]), "volume": _i(r[9]), "oi": _i(r[11]),
            "basis": rnd(num(r[6]) - tc) if tc is not None else None}
     f = _final_row(rows, D, ctx.days)
-    if f is not None and (num(f[10]) or 0) > 0:   # 月結算日另記到期契約的最後結算價（#422：命題帳本結算區間要用）
-        out["final"] = {"contract": f[2].strip(), "settle": num(f[10])}
+    z = num(f[10]) if f is not None else None
+    if z is not None and math.isfinite(z) and z > 0:   # 月結算日另記到期契約的最後結算價（#422：命題帳本結算區間要用）
+        out["final"] = {"contract": f[2].strip(), "settle": z}
     return out, D
 
 

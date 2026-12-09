@@ -1,7 +1,8 @@
 """FinMind 解析。單位陷阱：金額欄位是「元」。"""
 from __future__ import annotations
 import datetime as dt
-from ..util import NotYet, SourceError, rnd, iso, parse_date
+import math
+from ..util import NotYet, SourceError, num, rnd, iso, parse_date
 
 _B = 1e8
 
@@ -121,6 +122,14 @@ def _tx(ctx, d, session, with_final=False):
     return near, (fin[0] if fin else None)
 
 
+def _final_price(x):
+    """最後結算價只收有限的正數；字串先依數字格式解析，'-'、空白、0、非數字一律回 None（不讓整筆 tx_day 失敗）。"""
+    if isinstance(x, bool):
+        return None
+    z = x if isinstance(x, (int, float)) else num(x)
+    return float(z) if z is not None and math.isfinite(z) and z > 0 else None
+
+
 def tx_day(ctx):
     D = ctx.d("tw_last")
     r, f = _tx(ctx, D, "position", with_final=True)
@@ -128,8 +137,9 @@ def tx_day(ctx):
     out = {"contract": r["contract_date"], "open": r["open"], "high": r["max"], "low": r["min"], "close": r["close"],
            "settle": r["settlement_price"], "chg": r["spread"], "volume": r["volume"], "oi": r["open_interest"],
            "basis": rnd(r["close"] - tc) if tc is not None else None}
-    if f is not None and (f.get("settlement_price") or 0) > 0:   # 月結算日另記到期契約的最後結算價（#422）
-        out["final"] = {"contract": f["contract_date"], "settle": f["settlement_price"]}
+    z = _final_price(f["settlement_price"] if f is not None else None)
+    if z is not None:   # 月結算日另記到期契約的最後結算價（#422）；格式異常就不記，近月欄位照常輸出
+        out["final"] = {"contract": f["contract_date"], "settle": z}
     return out, D
 
 

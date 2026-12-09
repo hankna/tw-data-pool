@@ -27,6 +27,7 @@ SERIES = {
     "tw_calendar": ["date"],
     "availability": ["date", "item", "first_ok_at", "src"],
     "tx_night_live": ["date", "contract", "price", "time", "volume", "day_close", "fetched_at"],
+    "tx_final": ["date", "contract", "settle", "src"],          # 月結算日的到期契約最後結算價（#422）
 }
 RUN_LOG = ["run_at", "trigger", "scheduled_for", "delay_min", "filled", "pending", "missing", "conflict", "seconds", "note"]
 KEEP_DAILY, KEEP_RUNLOG, KEEP_AVAIL_DAYS = 5, 300, 60

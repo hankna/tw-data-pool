@@ -23,3 +23,107 @@ def test_no_final_row_on_ordinary_day():
     d = dt.date(2026, 12, 15)
     rows = [row("2026/12/15", "202612", "23456"), row("2026/12/15", "202701", "23500")]
     assert taifex._final_row(rows, d) is None
+
+
+def test_final_row_prefers_day_session_even_if_after_night_row():
+    d = dt.date(2026, 12, 16)
+    rows = [row("2026/12/16", "202612", "23460", session="盤後"), row("2026/12/16", "202612", "23456")]
+    assert taifex._final_row(rows, d)[10] == "23456"
+    assert taifex._final_row([row("2026/12/16", "202612", "23460", session="盤後")], d) is None
+
+
+def test_final_row_holiday_deferred_to_next_trading_day():
+    """第三個週三休市：最後結算順延到下一個交易日，當天才出現 final；原週三不算。"""
+    days = [dt.date(2026, 12, 15), dt.date(2026, 12, 17)]
+    rows = [row("2026/12/17", "202612", "23456"), row("2026/12/17", "202701", "23500")]
+    assert taifex._final_row(rows, dt.date(2026, 12, 17), days)[2] == "202612"
+    assert taifex._final_row(rows, dt.date(2026, 12, 17)) is None     # 沒給交易日曆就不順延
+
+
+# ---- tx_day 層級：兩個來源都要同時驗近月欄位不變與 final ----
+from pool.sources import Ctx, finmind          # noqa: E402
+import pytest                                  # noqa: E402
+
+D16 = dt.date(2026, 12, 16)
+DAYS = [dt.date(2026, 12, x) for x in (14, 15, 16, 17, 18)]
+
+
+def _tf_row(contract, o, h, l, c, chg, vol, settle, oi, session="一般"):
+    r = [""] * 19
+    r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[17] = (
+        "2026/12/16", "TX", contract, o, h, l, c, chg, vol, settle, oi, session)
+    return r
+
+
+def _taifex_ctx(rows):
+    import csv as _csv, io as _io
+    buf = _io.StringIO()
+    _csv.writer(buf).writerows(rows)
+    c = Ctx(http=None, cal={"tw_last": "2026-12-16"}, now=dt.datetime(2026, 12, 16, 18), days=DAYS)
+    c._cache[("csv", "futDataDown", "TX", "2026-12-16")] = buf.getvalue().encode("big5")
+    c.items["taiex"] = {"v": {"close": 23400.0}}
+    return c
+
+
+def test_taifex_tx_day_final_does_not_touch_near_fields():
+    rows = [_tf_row("202612", "23300", "23500", "23200", "23450", "50", "90000", "23456", "0"),
+            _tf_row("202701", "23350", "23560", "23250", "23510", "60", "80000", "23520", "120000"),
+            _tf_row("202612", "23460", "23470", "23440", "23455", "0", "10", "23460", "0", session="盤後")]
+    v, asof = taifex.tx_day(_taifex_ctx(rows))
+    assert asof == D16
+    assert v["contract"] == "202701" and v["settle"] == 23520.0 and v["close"] == 23510.0 and v["basis"] == 110.0
+    assert v["final"] == {"contract": "202612", "settle": 23456.0}
+
+
+@pytest.mark.parametrize("bad", ["-", "", "0", "abc"])
+def test_taifex_tx_day_bad_final_keeps_near(bad):
+    rows = [_tf_row("202612", "23300", "23500", "23200", "23450", "50", "90000", bad, "0"),
+            _tf_row("202701", "23350", "23560", "23250", "23510", "60", "80000", "23520", "120000")]
+    v, _ = taifex.tx_day(_taifex_ctx(rows))
+    assert v["contract"] == "202701" and v["settle"] == 23520.0 and "final" not in v
+
+
+def _fm_row(contract, settle, vol, close, session="position", date="2026-12-16"):
+    return {"date": date, "futures_id": "TX", "contract_date": contract, "open": close - 50, "max": close + 50,
+            "min": close - 100, "close": close, "spread": 10.0, "spread_per": 0.1, "volume": vol,
+            "settlement_price": settle, "open_interest": 1000, "trading_session": session}
+
+
+def _fm_ctx(rows):
+    c = Ctx(http=None, cal={"tw_last": "2026-12-16"}, now=dt.datetime(2026, 12, 16, 18), days=DAYS)
+    c._cache[("fm", "TaiwanFuturesDaily", "TX", "2026-12-13", "2026-12-17")] = rows
+    c.items["taiex"] = {"v": {"close": 23400.0}}
+    return c
+
+
+def test_finmind_tx_day_final_and_near():
+    rows = [_fm_row("202612", 23456.0, 9000, 23450.0), _fm_row("202701", 23520.0, 8000, 23510.0),
+            _fm_row("202612", 23460.0, 10, 23455.0, session="after_market"),
+            _fm_row("202612", 23300.0, 9000, 23300.0, date="2026-12-15")]
+    v, asof = finmind.tx_day(_fm_ctx(rows))
+    assert asof == D16
+    assert v["contract"] == "202701" and v["settle"] == 23520.0 and v["basis"] == 110.0
+    assert v["final"] == {"contract": "202612", "settle": 23456.0}
+
+
+@pytest.mark.parametrize("bad", ["-", "", None, 0, "23456x", float("inf"), True])
+def test_finmind_tx_day_bad_final_keeps_near(bad):
+    rows = [_fm_row("202612", bad, 9000, 23450.0), _fm_row("202701", 23520.0, 8000, 23510.0)]
+    v, _ = finmind.tx_day(_fm_ctx(rows))
+    assert v["contract"] == "202701" and v["settle"] == 23520.0 and "final" not in v
+
+
+def test_finmind_final_string_number_parsed():
+    rows = [_fm_row("202612", "23,456", 9000, 23450.0), _fm_row("202701", 23520.0, 8000, 23510.0)]
+    assert finmind.tx_day(_fm_ctx(rows))[0]["final"] == {"contract": "202612", "settle": 23456.0}
+
+
+def test_tx_final_series_written_and_backfill_kept(tmp_path):
+    from pool.run import update_series
+    from pool.store import Store
+    st = Store(tmp_path)
+    items = {"tx_day": {"status": "ok", "asof": "2026-12-16", "src": "TAIFEX", "v": {"contract": "202701",
+                                                                                      "final": {"contract": "202612", "settle": 23456.0}}}}
+    update_series(st, items, {}, "2026-12-17T18:00:00+08:00")
+    update_series(st, {"tx_day": {"status": "ok", "asof": "2026-12-17", "v": {"contract": "202701"}}}, {}, "x")
+    assert st.rows("tx_final") == [{"date": "2026-12-16", "contract": "202612", "settle": "23456.0", "src": "TAIFEX"}]
