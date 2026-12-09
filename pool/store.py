@@ -6,6 +6,8 @@ import json
 import io
 import os
 import re
+import stat
+import tempfile
 from pathlib import Path
 from .optstruct import SERIES_COLS as _OPT_COLS
 
@@ -35,13 +37,38 @@ _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def _atomic_write(p: Path, text: str) -> None:
-    """同目錄暫存檔寫完、flush 後再 os.replace：寫到一半中斷不會留下半份檔（2026-12-09 月稽核）。"""
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, p)
+    """同目錄暫存檔寫完、flush 後再 os.replace：寫到一半中斷不會留下半份檔（2026-12-09 月稽核）。
+    每次寫入用自己的暫存檔，失敗時清掉；權限沿用原檔，新檔用 0644（和原本 open 覆寫的結果相同）。"""
+    fd, name = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".tmp", dir=p.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(name, stat.S_IMODE(os.stat(p).st_mode) if p.exists() else 0o644)
+        os.replace(name, p)
+    except BaseException:
+        if os.path.exists(name):
+            os.unlink(name)
+        raise
+
+
+def _day_dirs(daily: Path, need_digest=False) -> list:
+    """daily/ 底下名稱是有效日期、不是符號連結的目錄；need_digest 時只算已寫好 digest.json 的。"""
+    out = []
+    if not daily.exists():
+        return out
+    for d in daily.iterdir():
+        if d.is_symlink() or not d.is_dir() or not _ISO.fullmatch(d.name):
+            continue
+        try:
+            dt.date.fromisoformat(d.name)
+        except ValueError:
+            continue
+        if need_digest and not (d / "digest.json").is_file():
+            continue
+        out.append(d.name)
+    return sorted(out)
 
 
 def _csv_text(cols, rows) -> str:
@@ -68,7 +95,7 @@ class Store:
         清理只認 YYYY-MM-DD 的日期目錄，其他目錄不占留存名額、也不刪（2026-12-09 月稽核）。"""
         text = json.dumps(digest, ensure_ascii=False, indent=1, sort_keys=False) + "\n"
         daily = self.root / "daily"
-        days = sorted(d.name for d in daily.iterdir() if d.is_dir() and _ISO.fullmatch(d.name)) if daily.exists() else []
+        days = _day_dirs(daily, need_digest=True)          # 只算已寫好 digest 的逐日快照，空目錄不算
         rels = [f"daily/{data_date}/digest.json"]
         if not days or data_date >= days[-1]:
             rels.append("latest/digest.json")
@@ -76,7 +103,7 @@ class Store:
             p = self.root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write(p, text)
-        days = sorted(d.name for d in daily.iterdir() if d.is_dir() and _ISO.fullmatch(d.name))
+        days = _day_dirs(daily)                             # 符號連結與無效日期不清，免得刪到 daily 以外的檔
         for old in days[:-KEEP_DAILY]:
             d = daily / old
             for f in d.iterdir():

@@ -55,12 +55,16 @@ def archive_old_years(store: Store, today: dt.date):
         for y in sorted({parse_date(r["date"]).year for r in old}):
             p = store.root / "series" / "archive" / str(y) / f"{name}.csv"
             p.parent.mkdir(parents=True, exist_ok=True)
-            merged = {}                                   # 已有封存先讀進來再合併，重跑不會把舊封存蓋成只剩新搬的幾列（2026-12-09 月稽核）
+            merged, cols = {}, list(SERIES[name])        # 已有封存先讀進來再合併，重跑不會把舊封存蓋成只剩新搬的幾列（2026-12-09 月稽核）
             if p.exists():
                 with open(p, encoding="utf-8", newline="") as f:
-                    merged = {r["date"]: r for r in csv.DictReader(f)}
-            merged.update({r["date"]: r for r in old if parse_date(r["date"]).year == y})
-            _atomic_write(p, _csv_text(SERIES[name], [merged[k] for k in sorted(merged)]))
+                    rd = csv.DictReader(f)
+                    cols += [c for c in (rd.fieldnames or []) if c not in cols]   # 舊封存多出來的欄位一起保留
+                    merged = {r["date"]: r for r in rd}
+            for r in old:
+                if parse_date(r["date"]).year == y:
+                    merged[r["date"]] = {**merged.get(r["date"], {}), **r}   # 同日以新列為準，舊列才有的欄位保留
+            _atomic_write(p, _csv_text(cols, [merged[k] for k in sorted(merged)]))
         keep = [r for r in rows if parse_date(r["date"]).year >= today.year - 1]   # 留前一年與今年，rv20 等才不斷
         _atomic_write(store._path(name), _csv_text(SERIES[name], keep))
 
