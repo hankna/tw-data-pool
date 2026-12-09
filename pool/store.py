@@ -45,12 +45,19 @@ def _atomic_write(p: Path, text: str) -> None:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.chmod(name, stat.S_IMODE(os.stat(p).st_mode) if p.exists() else 0o644)
+        os.chmod(name, stat.S_IMODE(os.stat(p).st_mode) if p.exists() else 0o666 & ~_umask())
         os.replace(name, p)
     except BaseException:
         if os.path.exists(name):
             os.unlink(name)
         raise
+
+
+def _umask() -> int:
+    """目前的 umask（新檔權限照部署設定，和原本 open 建檔一樣）。"""
+    m = os.umask(0)
+    os.umask(m)
+    return m
 
 
 def _day_dirs(daily: Path, need_digest=False) -> list:
@@ -96,6 +103,8 @@ class Store:
         text = json.dumps(digest, ensure_ascii=False, indent=1, sort_keys=False) + "\n"
         daily = self.root / "daily"
         days = _day_dirs(daily, need_digest=True)          # 只算已寫好 digest 的逐日快照，空目錄不算
+        if (daily / data_date).is_symlink():                # 寫入日期本身是連結時不寫，免得寫到 daily 以外
+            raise OSError(f"daily/{data_date} 是符號連結，拒絕寫入")
         rels = [f"daily/{data_date}/digest.json"]
         if not days or data_date >= days[-1]:
             rels.append("latest/digest.json")
@@ -103,8 +112,10 @@ class Store:
             p = self.root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write(p, text)
-        days = _day_dirs(daily)                             # 符號連結與無效日期不清，免得刪到 daily 以外的檔
-        for old in days[:-KEEP_DAILY]:
+        full = _day_dirs(daily, need_digest=True)            # 留存名額只算完整快照；空目錄不占名額
+        cut = full[-KEEP_DAILY] if len(full) >= KEEP_DAILY else ""
+        days = [x for x in _day_dirs(daily) if x < cut]     # 符號連結與無效日期不清，免得刪到 daily 以外的檔
+        for old in days:
             d = daily / old
             for f in d.iterdir():
                 if f.is_file():

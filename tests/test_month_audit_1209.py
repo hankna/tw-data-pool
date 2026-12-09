@@ -87,3 +87,21 @@ def test_vix_median_even_and_odd():
     assert history.vix_rank(rows, rows[-1]["date"])["median"] == (n + 1) / 2
     rows.append({"date": (d0 + dt.timedelta(days=n)).isoformat(), "close": str(n + 1)})
     assert history.vix_rank(rows, rows[-1]["date"])["median"] == (n + 2) / 2
+
+
+def test_empty_dirs_do_not_take_retention_slots(tmp_path):
+    s = Store(tmp_path)
+    for i in range(10, 16):
+        (tmp_path / f"daily/2026-12-{i}").mkdir(parents=True)     # 六個較新的空目錄
+    s.write_digest({"d": "12-08"}, "2026-12-08")
+    assert (tmp_path / "daily/2026-12-08/digest.json").exists()
+
+
+def test_new_file_mode_follows_umask(tmp_path):
+    import os
+    old = os.umask(0o077)
+    try:
+        Store(tmp_path).write_digest({"d": 1}, "2026-12-08")
+    finally:
+        os.umask(old)
+    assert (tmp_path / "latest/digest.json").stat().st_mode & 0o077 == 0
