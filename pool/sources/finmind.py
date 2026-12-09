@@ -109,18 +109,28 @@ def _near(rows, d=None, days=None):
     return [r for r in rows if r["contract_date"] == c[0]][0]
 
 
-def _tx(ctx, d, session):
+def _tx(ctx, d, session, with_final=False):
     rows = _rows(ctx, "TaiwanFuturesDaily", "TX", d - dt.timedelta(days=3), d + dt.timedelta(days=1))
-    return _near([r for r in _need(rows, d, "TX") if r["trading_session"] == session], d, ctx.days)
+    sess = [r for r in _need(rows, d, "TX") if r["trading_session"] == session]
+    near = _near(sess, d, ctx.days)
+    if not with_final:
+        return near
+    from ..txo import expiry
+    fin = [r for r in sess if len(r["contract_date"]) == 6 and "/" not in r["contract_date"]
+           and expiry(r["contract_date"], ctx.days) == d]
+    return near, (fin[0] if fin else None)
 
 
 def tx_day(ctx):
     D = ctx.d("tw_last")
-    r = _tx(ctx, D, "position")
+    r, f = _tx(ctx, D, "position", with_final=True)
     tc = ctx.items.get("taiex", {}).get("v", {}).get("close")
-    return {"contract": r["contract_date"], "open": r["open"], "high": r["max"], "low": r["min"], "close": r["close"],
-            "settle": r["settlement_price"], "chg": r["spread"], "volume": r["volume"], "oi": r["open_interest"],
-            "basis": rnd(r["close"] - tc) if tc is not None else None}, D
+    out = {"contract": r["contract_date"], "open": r["open"], "high": r["max"], "low": r["min"], "close": r["close"],
+           "settle": r["settlement_price"], "chg": r["spread"], "volume": r["volume"], "oi": r["open_interest"],
+           "basis": rnd(r["close"] - tc) if tc is not None else None}
+    if f is not None and (f.get("settlement_price") or 0) > 0:   # 月結算日另記到期契約的最後結算價（#422）
+        out["final"] = {"contract": f["contract_date"], "settle": f["settlement_price"]}
+    return out, D
 
 
 def tx_night(ctx):
