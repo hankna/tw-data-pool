@@ -62,7 +62,13 @@ def test_oi_change_counts_vanished_strikes():
     prev = [r(30000, 100), r(30500, 40), r(31000, 70)]
     cur = [r(30000, 120), r(31000, None)]                 # 30500 整列消失；31000 有列但未平倉缺值（不知道，不算）
     o = osx.oi_change(cur, prev, D)
-    assert o["put_chg"] == 20 - 40
+    # 有未平倉的履約價不會在到期前下市：整列消失代表今天資料缺列，增減記為未知（Codex 事後覆核 #25）
+    assert o["put_chg"] is None and o["vanished_rows"] == 1
+    assert osx.oi_change([r(30000, 120), r(30500, 40), r(31000, None)], prev, D)["put_chg"] == 20
+    newk = osx.oi_change([r(30000, 100), r(30500, 40), r(31000, 70), r(31500, 15)], prev, D)
+    assert newk["put_chg"] == 15                         # 新掛牌履約價以 0 為基期
+    nxt = dict(r(30000, 5), contract="202701", exp=dt.date(2027, 1, 20))
+    assert osx.oi_change([r(30000, 100), r(30500, 40), r(31000, 70), nxt], prev, D)["put_chg"] == 5   # 新月份不和舊月份抵銷
 
 
 def test_cost_reversal_without_price_does_not_carry_old_cost():
@@ -83,19 +89,34 @@ def test_rv20_skips_nonpositive_close():
     assert dv.derive(rows, 20020.0, None, "2026-11-21")["rv20_annual_pct"] is None
 
 
+def test_rv20_needs_consecutive_trading_days():
+    """無效列被略過後中間缺一天：有交易日清單時不算 RV20，不把跨日報酬當成單日報酬（Codex 事後覆核 #25）。"""
+    days = [dt.date(2026, 10, 1) + dt.timedelta(days=i) for i in range(40)]
+    days = [x for x in days if x.weekday() < 5]
+    rows = [{"date": x.isoformat(), "close": 20000.0 + i * 3} for i, x in enumerate(days)]
+    d = days[-1].isoformat()
+    assert dv.derive(rows, 20100.0, None, d, days)["rv20_annual_pct"] is not None
+    gap = rows[:-5] + rows[-4:]                                         # 倒數第 5 個交易日缺
+    assert len([r for r in gap if r["date"] <= d]) >= 21
+    assert dv.derive(gap, 20100.0, None, d, days)["rv20_annual_pct"] is None
+    assert dv.derive(gap, 20100.0, None, d)["rv20_annual_pct"] is not None   # 不給日曆時維持原行為
+
+
 def test_taiex_hist_side_written_only_after_main_item_ok(tmp_path):
     from pool.run import update_series
     from pool.store import Store
     st = Store(tmp_path)
-    side = {"taiex_hist": [("2026-11-18", 20000.0, 20100.0, 19900.0, 20050.0, 3000.0),
-                           ("2026-11-19", 0.0, 0.0, 0.0, 0.0, 0.0)]}
+    side = {"taiex_hist": [("2026-11-17", 20000.0, 20100.0, 19900.0, 20050.0, 3000.0),
+                           ("2026-11-18", 0.0, 0.0, 0.0, 0.0, 0.0),                # 無效列放在主項目以外的日期
+                           ("2026-11-14", None, None, None, 19980.0, None)]}       # 只有收盤：照收
     update_series(st, {"taiex": {"status": "missing"}}, side, "2026-11-19T15:00:00+08:00")
     assert st.rows("taiex_daily") == []                                       # 主項目沒過：不寫側帶歷史
     ok = {"taiex": {"status": "ok", "asof": "2026-11-19",
                     "v": {"open": 20060.0, "high": 20200.0, "low": 20000.0, "close": 20150.0, "turnover_bn": 3100.0}}}
     update_series(st, ok, side, "2026-11-19T15:00:00+08:00")
     got = {r["date"]: r for r in st.rows("taiex_daily")}
-    assert set(got) == {"2026-11-18", "2026-11-19"} and float(got["2026-11-19"]["close"]) == 20150.0   # 收盤 0 那列被略過
+    assert set(got) == {"2026-11-14", "2026-11-17", "2026-11-19"}        # 收盤 0 的 11-18 沒有寫入
+    assert float(got["2026-11-19"]["close"]) == 20150.0 and float(got["2026-11-14"]["close"]) == 19980.0
 
 
 def _http(monkeypatch, auth_code, anon):

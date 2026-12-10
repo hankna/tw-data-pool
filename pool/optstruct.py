@@ -195,11 +195,15 @@ def oi_change(cur, prev, d: dt.date) -> dict:
     chg = {"call": 0, "put": 0}
     for key, oi in now.items():
         chg[key[1]] += oi - was.get(key, 0)
+    # 未到期契約的履約價只要還有未平倉，期交所每天都會列出；前一日有未平倉、今天整列消失，代表今天的資料缺列，
+    # 不能當成歸零（會多扣），也不能略過（#23 第 5 項：會少算）。這時增減記為未知，另列消失的筆數
+    # （2026-12-10 Codex 事後覆核 #25）
     seen = {(r["contract"], r["cp"], r["strike"]) for r in cur}      # 今天有列（含未平倉缺值）的契約
-    for key, oi in was.items():                                       # 前一日有、今天整列消失的履約價：未平倉歸零
-        if key not in seen:                                           # （#23 第 5 項：原本漏算）
-            chg[key[1]] -= oi
-    out["call_chg"], out["put_chg"] = chg["call"], chg["put"]
+    vanished = [k for k, oi in was.items() if k not in seen and oi > 0]
+    if vanished:
+        out["vanished_rows"] = len(vanished)
+    else:
+        out["call_chg"], out["put_chg"] = chg["call"], chg["put"]
     exp_of = {r["contract"]: r["exp"] for r in cur if r["contract"] in live}
     weekly = min((c for c in live if len(c) > 6), key=lambda c: exp_of[c], default=None)
     monthly = min((c for c in live if len(c) == 6), key=lambda c: exp_of[c], default=None)
