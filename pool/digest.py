@@ -208,22 +208,25 @@ def resolve(name: str, cfg: dict, ctx: Ctx, policy: str) -> dict:
         try:
             official, _ = taifex.pc_ratio(ctx)
             s = prim["v"]["oi_sum_excl_expiring"]
+            if type(official.get("put_oi")) is not int or type(official.get("call_oi")) is not int:
+                raise SourceError("官方 P/C 口數缺值")          # 缺值不能當吻合，也不能當不符（#23 第 5 項）
             same = s["put"] == official["put_oi"] and s["call"] == official["call_oi"]
             entry["xcheck"] = "match" if same else "conflict"
             if not same:
                 entry["status"], entry["alt"] = "conflict", {"pc_ratio_put_call_oi": [official["put_oi"], official["call_oi"]]}
-        except (NotYet, SourceError):
+        except (NotYet, SourceError, KeyError, TypeError, ValueError):
             entry["xcheck"] = "n/a"
     elif xc:
         if len(results) == 2:
             a, b = results
             try:
                 va, vb = _get(a["v"], xc["field"]), _get(b["v"], xc["field"])
-                same = va is None or vb is None or abs(va - vb) <= xc.get("tol", 0) + 1e-9
+                same = None if va is None or vb is None else abs(va - vb) <= xc.get("tol", 0) + 1e-9
             except (KeyError, TypeError):
-                same = True
-            entry["xcheck"] = "match" if same else "conflict"
-            if not same:
+                same = None
+            # 任一邊缺值或取不到欄位：無法對帳，記 n/a，不當成吻合（#23 第 5 項）
+            entry["xcheck"] = "n/a" if same is None else "match" if same else "conflict"
+            if same is False:
                 off = a if a["vendor"] in OFFICIAL else b
                 oth = b if off is a else a
                 entry.update(status="conflict", v=off["v"], src=off["label"], alt={"src": oth["label"], "v": oth["v"]})

@@ -252,7 +252,15 @@ def _cost(rows):
         if delta == 0:
             continue
         px = _px(r["buy_lots"], r["buy_k"]) if delta > 0 else _px(r["sell_lots"], r["sell_k"])
+        flip = pos == 0 or (new != 0 and (new > 0) != (pos > 0))      # 從零起算或反手：成本要用當天均價重新起算
         if px is None:
+            if flip:
+                cost = None          # 反手當天缺價：舊方向的成本不能沿用（#23 第 5 項），等下一個有價的加碼日重新起算
+            pos = new
+            continue
+        if cost is None:             # 先前反手缺價：往目前方向加碼的第一個有價日重新起算
+            if new != 0 and (new > 0) == (delta > 0):
+                cost = px
             pos = new
             continue
         if pos == 0 or (pos > 0) == (delta > 0):

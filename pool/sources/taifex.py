@@ -26,7 +26,11 @@ def _check_date(rows, D, what):
 
 
 def _i(s):
-    return int(num(s))
+    """整數欄位；空白或缺值丟 SourceError（原本 int(None) 丟 TypeError，對帳路徑沒接住會中止整次抓取，#23 第 3 項）。"""
+    x = num(s)
+    if x is None:
+        raise SourceError(f"整數欄位缺值：{str(s)[:20]!r}")
+    return int(x)
 
 
 _FUT_CSV_SRC = "TAIFEX:futContractsDateDown"
