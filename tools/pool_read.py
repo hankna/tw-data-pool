@@ -171,8 +171,12 @@ def brief_opt_struct(v: dict) -> str:
         if w:
             parts.append(f"{zh[who]} 買權淨 {sg(w['call']['oi_net'])}（當日 {sg(w['call']['trade_net'])}）"
                          f"賣權淨 {sg(w['put']['oi_net'])}（當日 {sg(w['put']['trade_net'])}）")
+    vr = oi.get("vanished_rows") or {}
+    vr = vr if isinstance(vr, dict) else {}
+    zh_cp = {"call": "買權", "put": "賣權"}
     parts.append(f"未平倉增減 買權 {sg(oi.get('call_chg'))} 賣權 {sg(oi.get('put_chg'))}"
-                 + (f"（今日資料少 {oi['vanished_rows']} 列，增減不明）" if oi.get("vanished_rows") else ""))
+                 + ("（今日未見前一日有未平倉的履約價：" + "、".join(f"{zh_cp[k]} {n} 列" for k, n in vr.items() if k in zh_cp)
+                    + "，該側增減不明）" if vr else ""))
     iv = "／".join(f"{vol[k]['contract']} {vol[k]['iv_atm']}%" for k in ("front", "month", "next") if vol.get(k))
     if iv:
         parts.append("價平 IV " + iv)
@@ -352,15 +356,17 @@ def main(argv=None, http=None) -> int:
 
     # 選用項目缺了要分清楚：時窗外本來就不會有（正常），還是時窗內讀穿也失敗（該有卻沒有，報告會標缺項；
     # 2026-12-10 Codex 事後覆核 #19 第 1 項）。只標示、附原因，不改結束碼，報告端照樣不得手動補價
-    opt_in_window, opt_reason = [], {}
+    opt_in_window, opt_unknown, opt_reason = [], [], {}
     for name in opt_missing:
         cfg, e = cat["items"][name], out_items[name]
         opt_reason[name] = "；".join(e.get("notes") or []) or e.get("status") or "missing"
         tgt, due = dg._target(cfg["group"], cal), cfg.get("due")
-        if tgt and due:
-            start = dt.datetime.combine(dt.date.fromisoformat(tgt), dt.time.fromisoformat(due), cal_mod.TZ)
-            if start <= now < start + dt.timedelta(hours=float(cfg.get("timeout_h", 1))):
-                opt_in_window.append(name)
+        if not (tgt and due):
+            opt_unknown.append(name)          # 判斷不了時窗：另外標示，不說成「時窗外」（Codex 第 2 輪）
+            continue
+        start = dt.datetime.combine(dt.date.fromisoformat(tgt), dt.time.fromisoformat(due), cal_mod.TZ)
+        if start <= now < start + dt.timedelta(hours=float(cfg.get("timeout_h", 1))):
+            opt_in_window.append(name)
 
     for e in out_items.values():
         if e.get("src"):
@@ -464,7 +470,8 @@ def main(argv=None, http=None) -> int:
         "health": health,
         "read": {"exit": ex, "via_direct": via_direct, "missing": missing, "late": late, "late_filled": late_filled,
                  "optional_direct": opt_direct, "optional_missing": opt_missing,
-                 "optional_failed_in_window": opt_in_window, "optional_reasons": opt_reason, "notes": notes},
+                 "optional_failed_in_window": opt_in_window, "optional_window_unknown": opt_unknown,
+                 "optional_reasons": opt_reason, "notes": notes},
     }
     Path(a.out).write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", "utf-8")
 
@@ -489,7 +496,9 @@ def main(argv=None, http=None) -> int:
     if opt_in_window:
         print("選用項目在取價時窗內取得失敗（報告會自動標缺項，不得手動補價）：" +
               "、".join(f"{n}（{opt_reason[n][:80]}）" for n in opt_in_window))
-    if rest := [n for n in opt_missing if n not in opt_in_window]:
+    if opt_unknown:
+        print("選用項目未取得（判斷不了取價時窗）：" + "、".join(f"{n}（{opt_reason[n][:80]}）" for n in opt_unknown))
+    if rest := [n for n in opt_missing if n not in opt_in_window and n not in opt_unknown]:
         print("選用項目未取得（時窗外，不必補抓）：" + "、".join(rest))
     if result["health"] and result["health"].get("alert"):
         print("警示：health.alert=true；" + "；".join(result["health"].get("notes", [])[:2]))

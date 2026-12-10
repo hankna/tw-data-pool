@@ -157,7 +157,7 @@ def test_fetch_after_window_is_rejected():
         taifex.tx_night_live(ctx([quote(ctime="220630")], now="2026-12-08T21:59:00", server="Tue, 08 Dec 2026 14:07:00 GMT"))
 
 
-def _read_panhou(now, extra=(), drop=()):
+def _read_panhou(now, extra=(), drop=(), before_read=None):
     import tempfile
     from pathlib import Path
     from tests.test_optstruct import FixtureHttp, build
@@ -168,6 +168,8 @@ def _read_panhou(now, extra=(), drop=()):
         for n in drop:
             j.get("items", {}).pop(n, None)
         dg_path.write_text(json.dumps(j, ensure_ascii=False), "utf-8")
+    if before_read:
+        before_read()                                             # 資料池建好之後、讀取之前才改設定
     f = tempfile.mktemp()
     code = pool_read.main(["--profile", "panhou", "--date", "2026-11-20", "--out", f, "--data-dir", d,
                            "--now", now, *extra], http=FixtureHttp())
@@ -196,3 +198,25 @@ def test_required_missing_still_exit_2_with_optional_missing():
     rd = r["read"]
     assert rd["missing"] and "tx_night_live" not in rd["missing"] and "tx_night_live" in rd["optional_missing"]
     assert code == 2 == rd["exit"]
+
+
+def test_optional_without_due_is_window_unknown(monkeypatch, capsys):
+    """選用項目沒有 due：判斷不了時窗，另列 optional_window_unknown，不說成「時窗外」（Codex 第 2 輪）。"""
+    orig = dg.load_catalog
+
+    def no_due():
+        c = orig()
+        c["items"]["tx_night_live"] = {k: v for k, v in c["items"]["tx_night_live"].items() if k != "due"}
+        return c
+    _, r = _read_panhou("2026-11-20T18:23:00", before_read=lambda: monkeypatch.setattr(dg, "load_catalog", no_due))
+    rd = r["read"]
+    assert rd["optional_window_unknown"] == ["tx_night_live"] and rd["optional_failed_in_window"] == []
+    out = capsys.readouterr().out
+    assert "判斷不了取價時窗" in out and "不必補抓" not in out
+
+
+def test_opt_struct_brief_names_the_side_with_missing_rows():
+    from tools import pool_read
+    v = {"oi": {"call_chg": 5, "put_chg": None, "vanished_rows": {"put": 2}}, "flow": {}, "vol": {}}
+    s = pool_read.brief_opt_struct(v)
+    assert "賣權 2 列" in s and "該側增減不明" in s
