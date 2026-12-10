@@ -122,7 +122,9 @@ class Http:
             except HttpStatus as e:
                 if e.code not in (400, 401, 403):
                     raise                                   # 其他狀態原樣拋出，不動金鑰狀態
-                bad, sure, why = True, e.code in (401, 403), f"HTTP {int(e.code)}"
+                # 只有 401 確定是金鑰被拒；403 可能只是該資料集不在方案內（#23 第 7 項），比照 400：
+                # 免金鑰重試成功才判定金鑰有問題，否則只讓這次請求失敗、金鑰照用
+                bad, sure, why = True, e.code == 401, f"HTTP {int(e.code)}"
             if bad:
                 # 改免金鑰重試；400 只有在免金鑰成功時才判定是金鑰的問題（一般參數錯誤也會回 400）
                 try:

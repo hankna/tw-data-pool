@@ -6,6 +6,7 @@
 from __future__ import annotations
 import argparse
 import datetime as dt
+import math
 import sys
 import time
 from pathlib import Path
@@ -36,10 +37,21 @@ def load_days(http, store: Store, today: dt.date, refresh: bool = False):
     return days
 
 
+def _pos(x) -> bool:
+    """正的有限實數（布林不算）。"""
+    return not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(x) and x > 0
+
+
 def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso: str | None = None):
-    if side.get("taiex_hist"):
-        store.upsert("taiex_daily", [dict(zip(("date", "open", "high", "low", "close", "turnover_bn"), r)) for r in side["taiex_hist"]])
     g = lambda n: items.get(n, {}) if items.get(n, {}).get("status") in DONE else None
+    if side.get("taiex_hist") and g("taiex"):
+        # 側帶的加權歷史只在主項目通過檢核後才寫，而且逐列檢核：收盤不是正的有限數就略過（#23 第 4 項：
+        # 原本在主項目驗證前寫入，收盤 0 會讓 RV20 除以零）
+        ok = [r for r in side["taiex_hist"] if _pos(r[4]) and all(x is None or _pos(x) for x in r[1:4])]
+        if len(ok) != len(side["taiex_hist"]):
+            print(f"[序列] taiex_hist 略過 {len(side['taiex_hist']) - len(ok)} 列無效值", file=sys.stderr)
+        if ok:
+            store.upsert("taiex_daily", [dict(zip(("date", "open", "high", "low", "close", "turnover_bn"), r)) for r in ok])
     if (e := g("taiex")):
         v = e["v"]
         store.upsert("taiex_daily", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"], "turnover_bn": v["turnover_bn"]}])

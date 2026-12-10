@@ -195,6 +195,10 @@ def oi_change(cur, prev, d: dt.date) -> dict:
     chg = {"call": 0, "put": 0}
     for key, oi in now.items():
         chg[key[1]] += oi - was.get(key, 0)
+    seen = {(r["contract"], r["cp"], r["strike"]) for r in cur}      # 今天有列（含未平倉缺值）的契約
+    for key, oi in was.items():                                       # 前一日有、今天整列消失的履約價：未平倉歸零
+        if key not in seen:                                           # （#23 第 5 項：原本漏算）
+            chg[key[1]] -= oi
     out["call_chg"], out["put_chg"] = chg["call"], chg["put"]
     exp_of = {r["contract"]: r["exp"] for r in cur if r["contract"] in live}
     weekly = min((c for c in live if len(c) > 6), key=lambda c: exp_of[c], default=None)

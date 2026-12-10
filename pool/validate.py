@@ -60,6 +60,13 @@ def check(name: str, v: dict, cfg: dict) -> None:
     for k in nonneg:
         if v.get(k) is not None and v[k] < 0:
             raise SourceError(f"{name}.{k} 為負數")
+    if name in ("vix", "us_vix"):            # 必填：收盤要是正的實數（#23 第 3 項：原本 close=None 仍標 ok）
+        if not (_real(v.get("close")) and v["close"] > 0):
+            raise SourceError(f"{name}.close 缺值或不是正數")
+    if name == "pc_ratio":                   # 必填：比率與買賣權未平倉（原本空白仍標 ok）
+        for k in ("oi_pct", "put_oi", "call_oi"):
+            if not _real(v.get(k)):
+                raise SourceError(f"pc_ratio.{k} 缺值")
     if name == "txo_oi":
         s = v["oi_sum_excl_expiring"]
         if s["call"] < 0 or s["put"] < 0 or not v.get("monthly"):

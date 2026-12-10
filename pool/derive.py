@@ -11,7 +11,7 @@ def derive(series_rows: list, taiex_close, vix_close, d: str) -> dict:
     out = {"rv20_annual_pct": None, "sigma1_rv_pts": None, "sigma1_vix_pts": None, "closes_7": [[a, b] for a, b in closes[-7:]]}
     if taiex_close is None:
         return out
-    if len(closes) >= 21:
+    if len(closes) >= 21 and all(math.isfinite(x[1]) and x[1] > 0 for x in closes[-21:]):   # 收盤非正就不算（#23 第 4 項）
         c = [x[1] for x in closes[-21:]]
         rets = [(c[i] / c[i - 1] - 1) * 100 for i in range(1, 21)]
         rv = statistics.stdev(rets) * math.sqrt(252)
