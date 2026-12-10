@@ -175,7 +175,8 @@
     "chg": "",
     "volume": "口",
     "oi": "口",
-    "basis": "close−taiex.close"
+    "basis": "close−taiex.close",
+    "final": "只在月結算日出現：{contract：當日結算的月契約, settle：最後結算價}（期交所每日行情最後交易日的結算價）"
    }
   },
   "txo_oi": {

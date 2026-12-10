@@ -3,6 +3,7 @@ optDataDown（CSV，Big5，收盤後當天公布）、VIX 月檔。"""
 from __future__ import annotations
 import csv
 import datetime as dt
+import math
 import io
 import json
 import re
@@ -252,13 +253,28 @@ def _near_row(rows, d, session, days=None):
     return min(cand, key=lambda r: r[2].strip())
 
 
+def _final_row(rows, d, days=None):
+    """當日最後結算的月契約（第三個週三，遇休市順延）那一列；當天不是月結算日回 None。
+    期交所每日行情在最後交易日列出的結算價就是最後結算價（收盤前 30 分鐘指數平均）。"""
+    cand = [r for r in rows if len(r) > 17 and r[1] == "TX" and r[0] == iso(d).replace("-", "/")
+            and "/" not in r[2] and len(r[2].strip()) == 6 and r[17].strip() == "一般"
+            and txo_mod.expiry(r[2].strip(), days) == d]
+    return cand[0] if cand else None
+
+
 def tx_day(ctx):
     D = ctx.d("tw_last")
-    r = _near_row(_csv(ctx, "futDataDown", "TX", D), D, "一般", ctx.days)
+    rows = _csv(ctx, "futDataDown", "TX", D)
+    r = _near_row(rows, D, "一般", ctx.days)
     tc = ctx.items.get("taiex", {}).get("v", {}).get("close")
-    return {"contract": r[2].strip(), "open": num(r[3]), "high": num(r[4]), "low": num(r[5]), "close": num(r[6]),
-            "settle": num(r[10]), "chg": num(r[7]), "volume": _i(r[9]), "oi": _i(r[11]),
-            "basis": rnd(num(r[6]) - tc) if tc is not None else None}, D
+    out = {"contract": r[2].strip(), "open": num(r[3]), "high": num(r[4]), "low": num(r[5]), "close": num(r[6]),
+           "settle": num(r[10]), "chg": num(r[7]), "volume": _i(r[9]), "oi": _i(r[11]),
+           "basis": rnd(num(r[6]) - tc) if tc is not None else None}
+    f = _final_row(rows, D, ctx.days)
+    z = num(f[10]) if f is not None else None
+    if z is not None and math.isfinite(z) and z > 0:   # 月結算日另記到期契約的最後結算價（#422：命題帳本結算區間要用）
+        out["final"] = {"contract": f[2].strip(), "settle": z}
+    return out, D
 
 
 def tx_night(ctx):
