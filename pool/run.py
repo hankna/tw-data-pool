@@ -184,7 +184,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     update_series(store, items, ctx.side, now.isoformat(timespec="seconds"))
     tc = items.get("taiex", {}).get("v", {}).get("close") if items.get("taiex", {}).get("status") in DONE else None
     vc = items.get("vix", {}).get("v", {}).get("close") if items.get("vix", {}).get("status") in DONE else None
-    derived = derive(store.rows("taiex_daily"), tc, vc, cal["tw_last"])
+    derived = derive(store.rows("taiex_daily"), tc, vc, cal["tw_last"], days)
     # 外資期貨估計成本、VIX 一年百分位要長序列：太短就先回補（同一天只試一次，失敗不影響其他項目）
     if items.get("fut_flow", {}).get("status") in DONE or items.get("vix", {}).get("status") in DONE:
         history.ensure(http, store, parse_date(cal["tw_last"]), now.date())

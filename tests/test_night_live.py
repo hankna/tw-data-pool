@@ -155,3 +155,44 @@ def test_fetch_after_window_is_rejected():
     """批次 21:59 開跑、實際 22:07 才取得：不收（Codex 稽核 2026-12-09）。"""
     with pytest.raises(NotYet):
         taifex.tx_night_live(ctx([quote(ctime="220630")], now="2026-12-08T21:59:00", server="Tue, 08 Dec 2026 14:07:00 GMT"))
+
+
+def _read_panhou(now, extra=(), drop=()):
+    import tempfile
+    from pathlib import Path
+    from tests.test_optstruct import FixtureHttp, build
+    from tools import pool_read
+    _, d = build()
+    for dg_path in Path(d).rglob("digest.json"):                 # 讓指定的必要項目在資料池裡缺席
+        j = json.loads(dg_path.read_text("utf-8"))
+        for n in drop:
+            j.get("items", {}).pop(n, None)
+        dg_path.write_text(json.dumps(j, ensure_ascii=False), "utf-8")
+    f = tempfile.mktemp()
+    code = pool_read.main(["--profile", "panhou", "--date", "2026-11-20", "--out", f, "--data-dir", d,
+                           "--now", now, *extra], http=FixtureHttp())
+    return code, json.loads(Path(f).read_text("utf-8"))
+
+
+def test_optional_missing_in_window_is_flagged_with_reason(capsys):
+    """時窗內（21:30）讀穿也拿不到夜盤價：另列 optional_failed_in_window 並附原因，仍不改結束碼（Codex 事後覆核 #19）。"""
+    code, r = _read_panhou("2026-11-20T21:30:00")
+    rd = r["read"]
+    assert "tx_night_live" in rd["optional_missing"] and "tx_night_live" in rd["optional_failed_in_window"]
+    assert rd["optional_reasons"]["tx_night_live"]
+    assert "tx_night_live" not in rd["missing"] and code == rd["exit"]
+    out = capsys.readouterr().out
+    assert "時窗內取得失敗" in out and "不必補抓" not in out
+
+
+def test_optional_out_of_window_not_flagged():
+    _, r = _read_panhou("2026-11-20T18:23:00")
+    assert r["read"]["optional_failed_in_window"] == []
+
+
+def test_required_missing_still_exit_2_with_optional_missing():
+    """必要項目與選用項目同時缺：必要項目留在 missing、結束碼 2，選用項目不混進去。"""
+    code, r = _read_panhou("2026-11-20T21:30:00", ["--no-direct"], drop=("pc_ratio",))
+    rd = r["read"]
+    assert rd["missing"] and "tx_night_live" not in rd["missing"] and "tx_night_live" in rd["optional_missing"]
+    assert code == 2 == rd["exit"]
