@@ -200,10 +200,11 @@ def oi_change(cur, prev, d: dt.date) -> dict:
     # （2026-12-10 Codex 事後覆核 #25）
     seen = {(r["contract"], r["cp"], r["strike"]) for r in cur}      # 今天有列（含未平倉缺值）的契約
     vanished = [k for k, oi in was.items() if k not in seen and oi > 0]
-    if vanished:
-        out["vanished_rows"] = len(vanished)
-    else:
-        out["call_chg"], out["put_chg"] = chg["call"], chg["put"]
+    for cp in ("call", "put"):                                        # 買權、賣權分開判斷，只有缺列的那一側記未知（Codex 第 2 輪）
+        if any(k[1] == cp for k in vanished):
+            out.setdefault("vanished_rows", {})[cp] = sum(1 for k in vanished if k[1] == cp)
+        else:
+            out[f"{cp}_chg"] = chg[cp]
     exp_of = {r["contract"]: r["exp"] for r in cur if r["contract"] in live}
     weekly = min((c for c in live if len(c) > 6), key=lambda c: exp_of[c], default=None)
     monthly = min((c for c in live if len(c) == 6), key=lambda c: exp_of[c], default=None)

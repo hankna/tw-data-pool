@@ -63,7 +63,10 @@ def test_oi_change_counts_vanished_strikes():
     cur = [r(30000, 120), r(31000, None)]                 # 30500 整列消失；31000 有列但未平倉缺值（不知道，不算）
     o = osx.oi_change(cur, prev, D)
     # 有未平倉的履約價不會在到期前下市：整列消失代表今天資料缺列，增減記為未知（Codex 事後覆核 #25）
-    assert o["put_chg"] is None and o["vanished_rows"] == 1
+    assert o["put_chg"] is None and o["vanished_rows"] == {"put": 1}
+    rc = lambda k, oi: {**r(k, oi), "cp": "call"}  # noqa: E731
+    both = osx.oi_change(cur + [rc(30000, 9)], prev + [rc(30000, 4)], D)
+    assert both["put_chg"] is None and both["call_chg"] == 5          # 缺列只在賣權：買權照算（Codex 第 2 輪）
     assert osx.oi_change([r(30000, 120), r(30500, 40), r(31000, None)], prev, D)["put_chg"] == 20
     newk = osx.oi_change([r(30000, 100), r(30500, 40), r(31000, 70), r(31500, 15)], prev, D)
     assert newk["put_chg"] == 15                         # 新掛牌履約價以 0 為基期
