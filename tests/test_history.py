@@ -150,3 +150,64 @@ def test_backfill_failure_is_quiet():
     st = Store(tempfile.mkdtemp())
     assert history.ensure(Broken(), st, dt.date(2026, 11, 27), dt.date(2026, 11, 29)) == []
     assert st.rows("fut_flow") == []
+
+
+class _OldHttp(_FakeHttp):
+    """2024-09 也有資料的假來源：用來看回補有沒有補到 27 個月前、舊月份只抓小台。"""
+
+    def bytes(self, url, params=None, post=None):
+        if "futContractsDateDown" in url and post["queryStartDate"] <= "2024/09/30":
+            self.calls.append((url, dict(post or {})))
+            lines = ["表頭"]
+            for who, n in (("自營商", 500), ("投信", 0), ("外資及陸資", 1500)):
+                lines.append(f"2024/09/30,小型臺指期貨,{who},0,0,0,0,0,0,0,0,0,0,{n},0")
+            lines.append("2024/09/30,臺股期貨,外資及陸資,100,1,90,1,10,0,0,0,0,0,-1,0")   # 兩年前以前，外資成本不收
+            return "\n".join(lines).encode("big5")
+        if "futDataDown" in url and post["queryStartDate"] == "2024/09/01":
+            self.calls.append((url, dict(post or {})))
+            return f"2024/09/30,{post['commodity_id']},202410  ,1,1,1,1,0,0%,1,1,40000,1,1,1,1,,一般,,".encode("big5")
+        return super().bytes(url, params, post)
+
+
+def _seed_short(st, n=300):
+    """每日抓取寫進來的近期列（不足 RETAIL_MIN）；外資與 VIX 序列都夠長，只有散戶多空比要回補。"""
+    days = [dt.date(2025, 9, 1) + dt.timedelta(days=i) for i in range(n)]
+    st.upsert("retail_daily", [{"date": d.isoformat(), "mtx_inst_net": 1, "mtx_oi": 100, "mtx_retail_pct": -1.0} for d in days])
+    st.upsert("fut_flow", [_row((dt.date(2024, 1, 1) + dt.timedelta(days=i)).isoformat(), 0) for i in range(history.FLOW_MIN)])
+    st.upsert("vix_daily", [{"date": (dt.date(2026, 1, 1) + dt.timedelta(days=i)).isoformat(), "close": 20}
+                            for i in range(history.VIX_MIN)])
+
+
+def test_retail_backfill_reaches_27_months_mtx_only_for_old_months():
+    st = Store(tempfile.mkdtemp())
+    _seed_short(st)
+    flow_before = st.rows("fut_flow")
+    keep = {r["date"]: r for r in st.rows("retail_daily")}
+    http = _OldHttp()
+    done = history.ensure(http, st, dt.date(2026, 11, 27), dt.date(2026, 11, 29))
+    assert any(x.startswith("retail_daily 回補") for x in done)
+    rows = {r["date"]: r for r in st.rows("retail_daily")}
+    assert rows["2024-09-30"]["mtx_retail_pct"] == str(taifex.retail_calc(2000, 40000)["retail_pct"])
+    assert rows["2026-11-27"]["mtx_retail_pct"] == "-12.37"
+    for d, r in keep.items():                              # 每日抓取寫的列不被回補覆蓋
+        assert rows[d] == r
+    assert st.rows("fut_flow") == flow_before               # 外資序列夠長就不動，起點不變
+    months = [p for u, p in http.calls if "futDataDown" in u]
+    old = [p for p in months if p["queryStartDate"] < "2025/11/01"]
+    assert old and {p["commodity_id"] for p in old} == {"MTX"}          # 13 個月以前只抓小台
+    assert min(p["queryStartDate"] for p in months) == "2024/09/01"      # 往回 27 個月
+    assert {p["commodity_id"] for p in months if p["queryStartDate"] == "2026/11/01"} == {"TX", "MTX", "TMF"}
+    ranges = [p for u, p in http.calls if "futContractsDateDown" in u]
+    assert min(p["queryStartDate"] for p in ranges) == "2024/09/01"
+
+
+def test_retail_still_short_retries_weekly_not_daily():
+    st = Store(tempfile.mkdtemp())
+    _seed_short(st)
+    http = _FakeHttp()                                       # 給不到舊資料：回補後仍不足
+    history.ensure(http, st, dt.date(2026, 11, 27), dt.date(2026, 11, 29))
+    assert len(st.rows("retail_daily")) < history.RETAIL_MIN
+    n = len(http.calls)
+    assert history.ensure(http, st, dt.date(2026, 12, 1), dt.date(2026, 12, 2)) == [] and len(http.calls) == n
+    history.ensure(http, st, dt.date(2026, 12, 4), dt.date(2026, 12, 6))   # 滿 7 天才再試
+    assert len(http.calls) > n
