@@ -306,3 +306,4 @@ date,item,first_ok_at,src
 2026-12-11,us_yield,2026-12-12T05:12:07+08:00,USTreasury:par-yield-curve-rates
 2026-12-11,usd_twd,2026-12-11T17:14:57+08:00,FinMind:TaiwanExchangeRate
 2026-12-11,vix,2026-12-11T16:17:08+08:00,TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt
+2026-12-14,tx_night,2026-12-12T06:02:11+08:00,TAIFEX:futDataDown
