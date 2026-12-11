@@ -301,4 +301,5 @@ date,item,first_ok_at,src
 2026-12-11,tx_day,2026-12-11T16:17:08+08:00,TAIFEX:futDataDown
 2026-12-11,tx_night,2026-12-11T05:44:34+08:00,TAIFEX:futDataDown
 2026-12-11,txo_oi,2026-12-11T16:17:08+08:00,FinMind:TaiwanOptionDaily
+2026-12-11,usd_twd,2026-12-11T17:14:57+08:00,FinMind:TaiwanExchangeRate
 2026-12-11,vix,2026-12-11T16:17:08+08:00,TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt
