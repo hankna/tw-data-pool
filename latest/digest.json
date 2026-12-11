@@ -1,6 +1,6 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-11T18:53:29+08:00",
+ "generated_at": "2026-12-11T19:22:39+08:00",
  "snapshot_id": "e98c4898",
  "calendar": {
   "tw_last": "2026-12-11",
@@ -7227,8 +7227,6 @@
   "bad": [],
   "clock_late": false,
   "token": "valid",
-  "notes": [
-   "修訂重抓略過（應於 12-11 05:12 執行，執行時目標日已換），前一交易日的修訂未檢查"
-  ]
+  "notes": []
  }
 }
