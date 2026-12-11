@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-12T06:02:11+08:00",
- "snapshot_id": "5becd7f2",
+ "generated_at": "2026-12-12T07:42:09+08:00",
+ "snapshot_id": "25546cb1",
  "calendar": {
   "tw_last": "2026-12-11",
   "tw_prev": "2026-12-10",
@@ -7117,16 +7117,40 @@
    }
   },
   "us_index": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-11",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "^GSPC": {
+     "close": 7066.17,
+     "chg_pct": 0.28
+    },
+    "^IXIC": {
+     "close": 23587.96,
+     "chg_pct": 1.09
+    },
+    "^DJI": {
+     "close": 48993.88,
+     "chg_pct": -0.31
+    },
+    "^SOX": {
+     "close": 9167.84,
+     "chg_pct": 4.24
+    }
+   }
   },
   "us_stock": {
    "status": "pending",
    "asof": null
   },
   "us_vix": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-11",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "close": 23.25,
+    "chg": -2.98
+   }
   },
   "us_yield": {
    "asof": "2026-12-11",
