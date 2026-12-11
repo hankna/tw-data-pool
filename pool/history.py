@@ -1,7 +1,10 @@
 """歷史回補與兩個需要長序列的衍生值（外資期貨估計成本、台指 VIX 一年百分位）。
 
 資料池每天只追加當天一列，外資成本要從夠早的起點累算、VIX 百分位要盡量長的收盤，所以序列太短時
-自動向期交所回補一次（三大法人兩次區間查詢、小台與微台日行情各 13 個月、VIX 月檔）。
+自動向期交所回補一次（三大法人區間查詢、大台／小台／微台日行情最近 13 個月、小台再往前補到 27 個月、VIX 月檔）。
+小台散戶多空比要夠 500 個開市日：判決層 C2 的百分位窗是 500 個開市日，排程環境的 FinMind 是匿名額度，
+額度用完時判決程式改讀這裡（2026-12-11 朝邸錄沒有判決）。所以 retail_daily 少於 RETAIL_MIN 列就回補到
+RETAIL_MONTHS 個月；期交所給不到那麼早的資料時，每 RETAIL_RETRY_DAYS 天才再試一次，不天天重抓。
 期交所官網的 VIX 月檔只保留最近幾個月（更早的歷史要向期交所 E-Data Shop 購買），所以 VIX 百分位
 先用現有的天數算、標明樣本數，之後每天累積，滿 250 個交易日後才是真正的一年百分位。
 回補失敗不影響當天的項目，只是衍生值暫時算不出來；同一天最多重試一次（logs/backfill.json）。
@@ -16,7 +19,10 @@ import sys
 from .sources import taifex
 from .util import SourceError, iso, num, rnd, parse_date
 
-FLOW_MIN, RETAIL_MIN, VIX_MIN = 400, 200, 60      # 序列少於這些列數就回補（VIX 官網只留幾個月，門檻放低）
+FLOW_MIN, RETAIL_MIN, VIX_MIN = 400, 520, 60      # 序列少於這些列數就回補（VIX 官網只留幾個月，門檻放低）
+RETAIL_MONTHS = 27            # 小台散戶多空比回補的月數（約 540 個開市日，夠判決層 C2 的 500 日百分位窗）
+RETAIL_ALL_MONTHS = 13        # 最近幾個月連大台、微台一起補；更早只補小台（判決層只用小台，請求數少一半以上）
+RETAIL_RETRY_DAYS = 7         # 回補後仍不足（期交所給不到那麼早）就隔這麼多天才再試
 COST_MIN_ROWS = 120                              # 成本至少要累算這麼多個交易日才輸出
 VIX_WIN, VIX_MIN_N = 250, 60                     # 百分位用最近 250 個交易日（不足就用現有的），少於 60 個不輸出
 TX_POINT = 200                                    # 臺股期貨每點 200 元
@@ -41,21 +47,28 @@ def _month_ranges(D: dt.date, months: int):
     return out
 
 
-def backfill(http, store, D: dt.date) -> list:
-    """序列太短就回補，回傳做了哪些事（只印到執行日誌，不進 digest）。"""
+def backfill(http, store, D: dt.date, retail: bool | None = None) -> list:
+    """序列太短就回補，回傳做了哪些事（只印到執行日誌，不進 digest）。
+    retail：要不要回補散戶多空比；None 就看列數（ensure 會依重試間隔傳入）。"""
     done = []
     need_flow = len(store.rows("fut_flow")) < FLOW_MIN
-    need_retail = len(store.rows("retail_daily")) < RETAIL_MIN
+    need_retail = len(store.rows("retail_daily")) < RETAIL_MIN if retail is None else retail
     if need_flow or need_retail:
         rows = []
-        for a, b in ((D - dt.timedelta(days=730), D - dt.timedelta(days=366)), (D - dt.timedelta(days=365), D)):
+        # 三大法人區間查詢一次最多一年：往回切成一年一段，涵蓋回補最早的月份
+        oldest = _month_ranges(D, RETAIL_MONTHS if need_retail else 24)[-1][0]
+        b = D
+        while b >= oldest:
+            a = max(oldest, b - dt.timedelta(days=365))
             rows += _inst_range(http, a, b)
+            b = a - dt.timedelta(days=1)
         flow, inst = {}, {}
         for r in rows:
             if len(r) < 14 or not r[0][:4].isdigit():
                 continue
             d, name, who = r[0].strip().replace("/", "-"), r[1].strip(), r[2].strip()
-            if name == "臺股期貨" and who == "外資及陸資":
+            if name == "臺股期貨" and who == "外資及陸資" and d >= iso(D - dt.timedelta(days=730)):
+                # 外資成本從回補起點累算：起點維持兩年，不因散戶多空比回補得更早而改變
                 flow[d] = {"date": d, **taifex.flow_row([r[3], r[4], r[5], r[6], r[13]])}
             for k, (cname, _code) in taifex._RETAIL.items():
                 if name == cname and who in taifex._ITEM:
@@ -66,8 +79,10 @@ def backfill(http, store, D: dt.date) -> list:
             done.append(f"fut_flow 回補 {len(flow)} 日")
         if need_retail and inst:
             oi = {}
-            for a, b in _month_ranges(D, 13):
+            for i, (a, b) in enumerate(_month_ranges(D, RETAIL_MONTHS)):
                 for k, (_cname, code) in taifex._RETAIL.items():
+                    if i >= RETAIL_ALL_MONTHS and k != "mtx":
+                        continue
                     raw = http.bytes("https://www.taifex.com.tw/cht/3/futDataDown", post={
                         "down_type": "1", "commodity_id": code,
                         "queryStartDate": iso(a).replace("-", "/"), "queryEndDate": iso(b).replace("-", "/")})
@@ -76,10 +91,10 @@ def backfill(http, store, D: dt.date) -> list:
                         v = taifex.market_oi(crow, parse_date(d), code)
                         if v:
                             oi.setdefault(d.replace("/", "-"), {})[k] = v
-            out = []
+            out, have = [], {r["date"] for r in store.rows("retail_daily")}
             for d, by in sorted(inst.items()):
-                if d not in oi or d > iso(D):
-                    continue
+                if d not in oi or d > iso(D) or d in have:
+                    continue                    # 已有的日子不覆蓋（每日抓取寫的值為準），只補缺的
                 row = {"date": d}
                 for k in taifex._RETAIL:
                     if k in by and k in oi[d]:
@@ -107,17 +122,28 @@ def ensure(http, store, D: dt.date, today: dt.date) -> list:
         last = json.loads(p.read_text("utf-8")).get("tried")
     except (OSError, ValueError):
         last = None
-    short = (len(store.rows("fut_flow")) < FLOW_MIN or len(store.rows("retail_daily")) < RETAIL_MIN
-             or len(store.rows("vix_daily")) < VIX_MIN)
+    try:
+        retail_last = json.loads(p.read_text("utf-8")).get("retail_tried")
+    except (OSError, ValueError):
+        retail_last = None
+    retail_short = len(store.rows("retail_daily")) < RETAIL_MIN
+    if retail_short and retail_last:              # 上次回補過小台仍不足：期交所多半給不到更早，隔幾天再試
+        try:
+            retail_short = (today - parse_date(retail_last)).days >= RETAIL_RETRY_DAYS
+        except (TypeError, ValueError):
+            pass
+    short = len(store.rows("fut_flow")) < FLOW_MIN or retail_short or len(store.rows("vix_daily")) < VIX_MIN
     if not short or last == iso(today):
         return []
     try:
-        done = backfill(http, store, D)
+        done = backfill(http, store, D, retail=retail_short)
     except Exception as e:  # noqa: BLE001
         done = []
         print(f"[回補] 失敗：{type(e).__name__}", file=sys.stderr)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"tried": iso(today), "done": done}, ensure_ascii=False) + "\n", "utf-8")
+    rec = {"tried": iso(today), "done": done,
+           "retail_tried": iso(today) if retail_short else retail_last}
+    p.write_text(json.dumps(rec, ensure_ascii=False) + "\n", "utf-8")
     for x in done:
         print(f"[回補] {x}", file=sys.stderr)
     return done

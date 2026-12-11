@@ -118,6 +118,10 @@ series/inst_daily.csv                   date,foreign_bn,trust_bn,dealer_bn,total
 series/fut_oi.csv                       date,foreign_net_oi,trust_net_oi,dealer_net_oi
 series/fut_flow.csv                     date,buy_lots,buy_k,sell_lots,sell_k,net_oi（外資臺股期貨；首次自動回補約兩年）
 series/retail_daily.csv                 date,tx_inst_net,tx_oi,tx_retail_pct,mtx_inst_net,mtx_oi,mtx_retail_pct,tmf_inst_net,tmf_oi,tmf_retail_pct（首次自動回補約一年；tx 為 2026-12-03 新增）
+series/fm_mtx_inst.csv                  date,futures_id,institutional_investors,long_open_interest_balance_volume,short_open_interest_balance_volume（FinMind 原樣，Sponsor 權杖鏡像約 800 天，判決層用）
+series/fm_mtx_daily.csv                 date,futures_id,contract_date,trading_session,open_interest（同上，只留 position、不含價差）
+series/fm_tx_daily.csv                  date,futures_id,contract_date,trading_session,open,close（同上，約 1360 天）
+logs/fm_mirror.json                     鏡像最近一輪狀態（只記日期、筆數、狀態碼；沒有有效權杖就不抓，不走匿名）
 series/opt_pc.csv                       date,pc_oi_pct,pc_vol_pct,put_oi,call_oi
 series/vix_daily.csv                    date,close,close_1min_avg
 series/margin_daily.csv                 date,balance_bn,short_balance
