@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-12T08:12:09+08:00",
- "snapshot_id": "a4818fd7",
+ "generated_at": "2026-12-12T09:26:57+08:00",
+ "snapshot_id": "fdaa94ab",
  "calendar": {
   "tw_last": "2026-12-11",
   "tw_prev": "2026-12-10",
@@ -175,7 +175,8 @@
     "volume": 94863,
     "oi": 106835,
     "basis": -260.39
-   }
+   },
+   "rev": 0
   },
   "txo_oi": {
    "asof": "2026-12-11",
@@ -7100,7 +7101,8 @@
     "chg": 779.0,
     "chg_pct": 2.13,
     "volume": 45089
-   }
+   },
+   "rev": 0
   },
   "tx_night_live": {
    "asof": "2026-12-11",
