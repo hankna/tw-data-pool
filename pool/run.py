@@ -106,9 +106,30 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
             return ""
         return rows[-1]["date"] if rows else ""
 
+    def _report(name, reason):
+        if any(x["series"] == name for x in errs):      # 同一序列一次只報一筆（寫入失敗已報就不再報不一致）
+            return
+        errs.append({"series": name, "error": reason, "last_ok": _last_date(name)})
+        print(f"[序列] {name} 未同步：{reason}", file=sys.stderr)
+
     def _fail(name, ex):
-        errs.append({"series": name, "error": f"{type(ex).__name__}：{str(ex)[:80]}", "last_ok": _last_date(name)})
-        print(f"[序列] {name} 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+        _report(name, f"{type(ex).__name__}：{str(ex)[:80]}")
+
+    def _verify(name, asof, want):
+        """寫入後回讀：該日的序列值要和摘要值一致。寫入沒丟例外卻沒寫進去（或寫到別的值）也會被抓到。
+        每次執行都會重寫並重驗，所以重試成功而且數值一致後，警示自然解除（2026-12-12 第三、四次稽核 01）。"""
+        if any(x["series"] == name for x in errs):
+            return
+        try:
+            row = next((r for r in store.rows(name) if r["date"] == asof), None)
+        except Exception as ex:  # noqa: BLE001
+            return _fail(name, ex)
+        if row is None:
+            return _report(name, f"摘要已有 {asof} 的值，序列沒有該日")
+        diff = [f"{k} 摘要 {want[k]}、序列 {row.get(k)}" for k in sorted(want, key=lambda c: not c.endswith("close"))
+                if not (row.get(k) in ("", None) if want[k] is None else _same_num(want[k], row.get(k)))]   # 收盤欄排最前
+        if diff:
+            _report(name, f"摘要與序列不一致（{asof}）：" + "；".join(diff[:4]) + ("…" if len(diff) > 4 else ""))
 
     g = lambda n: items.get(n, {}) if items.get(n, {}).get("status") in DONE else None
     if side.get("taiex_hist") and g("taiex"):
@@ -123,16 +144,22 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
         v = e["v"]
         store.upsert("taiex_daily", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"], "turnover_bn": v["turnover_bn"]}])
         if None not in (v["open"], v["high"], v["low"]):
-            try:                        # 新增序列的讀寫失敗不得中止其他序列
-                store.upsert("taiex_long", [{"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"]}])
+            row = {"date": e["asof"], "open": v["open"], "high": v["high"], "low": v["low"], "close": v["close"]}
+            try:                        # 新增序列的讀寫失敗不得中止其他序列，但要列進回報（不能只印到執行紀錄）
+                store.upsert("taiex_long", [row])
             except Exception as ex:  # noqa: BLE001
-                print(f"[序列] taiex_long 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+                _fail("taiex_long", ex)
+            _verify("taiex_long", e["asof"], {k: x for k, x in row.items() if k != "date"})
     if (e := g("sector_idx")):
+        row = None
         try:
-            store.upsert("sector_daily", [{"date": e["asof"], **{f"{k}_{f}": x[src] for k, x in e["v"].items()
-                                                                  for f, src in (("close", "close"), ("pct", "chg_pct"))}}])
+            row = {"date": e["asof"], **{f"{k}_{f}": x[src] for k, x in e["v"].items()
+                                         for f, src in (("close", "close"), ("pct", "chg_pct"))}}
+            store.upsert("sector_daily", [row])
         except Exception as ex:  # noqa: BLE001
-            print(f"[序列] sector_daily 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+            _fail("sector_daily", ex)
+        if row:
+            _verify("sector_daily", e["asof"], {k: x for k, x in row.items() if k != "date"})
     if (e := g("inst_spot")):
         v = e["v"]
         store.upsert("inst_daily", [{"date": e["asof"], "foreign_bn": v["foreign_bn"], "trust_bn": v["trust_bn"], "dealer_bn": v["dealer_bn"], "total_bn": v["total_bn"]}])
