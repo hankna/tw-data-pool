@@ -26,7 +26,7 @@ CLOCK_LATE_MIN = 30   # 時鐘觸發的執行晚於時段這麼多分鐘，healt
 def load_days(http, store: Store, today: dt.date, refresh: bool = False):
     rows = store.rows("tw_calendar")
     days = sorted(parse_date(r["date"]) for r in rows)
-    if refresh or not cal_mod.enough(days, today):
+    if refresh or not cal_mod.enough(days, today, back=cal_mod.POOL_BACK):
         try:
             days = cal_mod.fetch_days(http, today)
             store.upsert("tw_calendar", [{"date": iso(d)} for d in days])
@@ -93,6 +93,15 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
                                             ("contract", "price", "time", "volume", "day_close", "fetched_at")}}])
         except Exception as ex:  # noqa: BLE001
             print(f"[序列] tx_night_live 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+    if (nt := g("tx_night")) and (dy := g("tx_day")):
+        try:                            # 八成圖卡早上版：夜盤 05:00 收盤與同契約前一日盤收盤，一天一列（夜盤開始日為鍵）
+            nv, dv = nt["v"], dy["v"]
+            if (nv.get("contract") and nv.get("contract") == dv.get("contract") and _pos(nv.get("close")) and _pos(dv.get("close"))
+                    and str(nv.get("trading_date", "")) > dy["asof"]):
+                store.upsert("tx_night_close", [{"date": dy["asof"], "trading_date": nv["trading_date"], "contract": nv["contract"],
+                                                 "day_close": dv["close"], "px": nv["close"]}])
+        except Exception as ex:  # noqa: BLE001
+            print(f"[序列] tx_night_close 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (e := g("tx_day")) and (f := (e.get("v") or {}).get("final")):
         try:                            # 月結算日的最後結算價留成序列：當晚沒抓到、事後補跑該日（--date）也能讓命題帳本補結（#422）
             # first_ok_at 用實際時鐘（--date 補跑時 now 是該日 18:00 的視角，不能拿來當取得時間），同一筆值重寫時保留第一次
