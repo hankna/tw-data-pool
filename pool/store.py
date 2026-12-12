@@ -27,6 +27,7 @@ SERIES = {
     "tw_calendar": ["date"],
     "availability": ["date", "item", "first_ok_at", "src"],
     "tx_night_live": ["date", "contract", "price", "time", "volume", "day_close", "fetched_at"],
+    "tx_night_close": ["date", "trading_date", "contract", "day_close", "px"],   # 05:00 夜盤收盤；date＝夜盤開始日（資料日），day_close 為同契約日盤收盤
     "tx_final": ["date", "contract", "settle", "src", "first_ok_at"],          # 月結算日的到期契約最後結算價（#422）
 }
 RUN_LOG = ["run_at", "trigger", "scheduled_for", "delay_min", "filled", "pending", "missing", "conflict", "seconds", "note"]
