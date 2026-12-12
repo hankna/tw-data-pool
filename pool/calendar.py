@@ -41,17 +41,13 @@ def enough(days: list[dt.date], today: dt.date, back: int = 20) -> bool:
     return bool(days) and days[-1] >= today + dt.timedelta(days=10) and days[0] <= today - dt.timedelta(days=back)
 
 
-MAX_GAP_DAYS = 14   # 日曆內部允許的最長連續非交易日（農曆年最長約 9 天）
-NEXT_JUMP_DAYS = 10  # 下一交易日比前版晚這麼多天以上，視為來源異常
+# 農曆年連假是台灣最長的休市，含前後週末約 9～12 天，門檻要留在那之上，否則每年過年前
+# 來源把假期標進日曆時會被自己擋掉、反而卡在舊日曆（2026-12-12 自我稽核時發現 14 天會誤擋）。
+MAX_GAP_DAYS = 16    # 日曆內部允許的最長連續非交易日
 CAL_MAX_AGE_DAYS = 7  # 本機日曆超過這麼多天沒更新就主動重抓，不只看首尾日期夠不夠
 
 
-def _next_after(days: list[dt.date], today: dt.date):
-    nxt = [d for d in days if d > today]
-    return nxt[0] if nxt else None
-
-
-def replaceable(days: list[dt.date], today: dt.date, prev: list[dt.date] | None = None) -> tuple[dt.date, dt.date] | None:
+def replaceable(days: list[dt.date], today: dt.date) -> tuple[dt.date, dt.date] | None:
     """下載結果可以替換本機的哪一段日期；不足以替換就回 None（保留本機前版）。
 
     只替換來源這次實際涵蓋的區間 [min, max]，不動更早的歷史：來源有時不理會起始日、只回近期一段，
@@ -59,8 +55,11 @@ def replaceable(days: list[dt.date], today: dt.date, prev: list[dt.date] | None 
     - 至少 MIN_DAYS 天，且往後涵蓋到今天之後 10 天；
     - 今天以前與今天以後，開市日各佔週一至週五至少 COVER_MIN。只看最晚日期不夠：2026-12-12 第二次稽核（05）
       把未來日期刪到只剩 2027/03/12，144 筆剩 90 筆照樣通過，下一交易日從 12/14 跳到隔年 3/12；
-    - 區間內沒有超過 MAX_GAP_DAYS 的連續非交易日；
-    - 和前版比，下一交易日不得晚 NEXT_JUMP_DAYS 天以上。"""
+    - 區間內沒有超過 MAX_GAP_DAYS 的連續非交易日。
+
+    稽核另建議比對前版的下一交易日。實測那一條沒有自己管得到的案例：下一交易日往後跳，不是在
+    回傳的區間內留下長缺口（上面那一條會擋），就是區間起點落在今天之後，而依區間替換的做法，
+    起點之前的本機日期本來就原樣保留、不會被動到。多一條只會多一個在連假前誤擋的機會，所以不加。"""
     if not days:
         return None
     lo, hi = min(days), max(days)
@@ -77,10 +76,6 @@ def replaceable(days: list[dt.date], today: dt.date, prev: list[dt.date] | None 
     ds = sorted(days)
     if max([(b - a).days for a, b in zip(ds, ds[1:])] or [0]) > MAX_GAP_DAYS:
         return None
-    if prev:
-        a, b = _next_after(ds, today), _next_after(sorted(prev), today)
-        if a and b and (a - b).days >= NEXT_JUMP_DAYS:
-            return None
     return lo, hi
 
 

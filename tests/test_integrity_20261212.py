@@ -182,16 +182,40 @@ def test_long_internal_gap_is_rejected(tmp_path):
     assert {r["date"] for r in st.rows("tw_calendar")} == before and any("待確認" in n for n in notes)
 
 
-def test_next_trading_day_jump_is_rejected(tmp_path):
+def test_bulk_withdrawal_near_today_is_rejected(tmp_path):
+    """一次撤回 12/14 起到年底：下一交易日從 12/14 跳到 2027/01/04。"""
     today = dt.date(2026, 12, 12)
     st = Store(tmp_path)
     load_days(_Cal(_span(today)), st, today, refresh=True)
     before = {r["date"] for r in st.rows("tw_calendar")}
-    # 一次撤回 12/14 起的兩週：下一交易日從 12/14 跳到 12/28
-    pulled = [d for d in _span(today) if not ("2026-12-14" <= d <= "2026-12-25")]
+    pulled = [d for d in _span(today) if not ("2026-12-14" <= d <= "2026-12-31")]
     notes: list = []
     load_days(_Cal(pulled), st, today, refresh=True, notes=notes)
     assert {r["date"] for r in st.rows("tw_calendar")} == before and any("待確認" in n for n in notes)
+
+
+def test_a_long_hole_far_from_today_is_rejected_even_when_coverage_passes(tmp_path):
+    """缺口離今天很遠、整段涵蓋率仍達標時，只有長缺口這一條擋得住。"""
+    today = dt.date(2026, 12, 12)
+    lo = today - dt.timedelta(days=cal_mod.BACK_DAYS)
+    allw = [lo + dt.timedelta(days=i) for i in range((dt.date(2027, 12, 31) - lo).days + 1)]
+    allw = [cal_mod.iso(d) for d in allw if d.weekday() < 5]
+    holed = [d for d in allw if not ("2027-07-01" <= d <= "2027-08-10")]
+    assert cal_mod.replaceable([cal_mod.parse_date(d) for d in allw], today)        # 完整的照樣接受
+    assert cal_mod.replaceable([cal_mod.parse_date(d) for d in holed], today) is None
+
+
+def test_lunar_new_year_break_is_not_mistaken_for_a_fault(tmp_path):
+    """過年前來源把連假標進日曆時不可被自己擋掉：12 天的休市要照常接受。"""
+    today = dt.date(2027, 2, 3)
+    st = Store(tmp_path)
+    full = _span(today)
+    st.upsert("tw_calendar", [{"date": d} for d in full])
+    holiday = [d for d in full if not ("2027-02-04" <= d <= "2027-02-15")]
+    notes: list = []
+    load_days(_Cal(holiday), st, today, refresh=True, notes=notes)
+    have = {r["date"] for r in st.rows("tw_calendar")}
+    assert "2027-02-05" not in have and "2027-02-16" in have and notes == []
 
 
 def test_stale_calendar_is_refetched_without_force(tmp_path):

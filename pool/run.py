@@ -44,7 +44,7 @@ def load_days(http, store: Store, today: dt.date, refresh: bool = False, notes: 
             got = None
             _note(f"交易日曆重抓失敗（{type(ex).__name__}），沿用本機前版，資料待確認")
         if got is not None:
-            rng = cal_mod.replaceable(got, today, prev=days)
+            rng = cal_mod.replaceable(got, today)
             if rng:
                 store.replace_range("tw_calendar", [{"date": iso(d)} for d in got], iso(rng[0]), iso(rng[1]))
                 days = sorted(set(parse_date(r["date"]) for r in store.rows("tw_calendar")))
