@@ -119,3 +119,94 @@ def test_fetch_failure_keeps_previous_version_and_notes_it(tmp_path):
     days = load_days(_Down(), st, today, refresh=True, notes=notes)
     assert {r["date"] for r in st.rows("tw_calendar")} == before
     assert days and any("待確認" in n for n in notes)
+
+
+# ───────── 第二次稽核（01）：寫入失敗要在摘要與健康檢查裡看得到 ─────────
+
+def test_series_write_failure_is_reported_in_health(tmp_path, monkeypatch):
+    """只讓夜盤序列寫入失敗：原本只往錯誤輸出印一行，最新摘要照常更新、健康檢查沒有警示。"""
+    from pool import run as pr
+    st = Store(tmp_path)
+    st.upsert("tx_night_close", [{"date": "2026-12-08", "trading_date": "2026-12-09", "contract": "202612",
+                                  "day_close": 39069.0, "px": 39100.0, "ref": "close",
+                                  "first_ok_at": "2026-12-09T06:00:00"}])
+    st.upsert("tw_calendar", [{"date": d} for d in ("2026-12-09", "2026-12-10", "2026-12-11")])
+    items = {"tx_night": {"status": "ok", "asof": "2026-12-10",
+                          "v": {"trading_date": "2026-12-10", "contract": "202612", "close": 39695.0, "chg": 1050.0}},
+             "tx_day": {"status": "ok", "asof": "2026-12-09", "v": {"contract": "202612", "close": 38633.0}}}
+    real = Store.upsert
+
+    def boom(self, name, rows):
+        if name == "tx_night_close":
+            raise OSError(5, "Input/output error")
+        return real(self, name, rows)
+
+    monkeypatch.setattr(Store, "upsert", boom)
+    errs = pr.update_series(st, items, {}, "2026-12-10T06:00:00", "2026-12-10T06:00:00")
+    assert [e["series"] for e in errs] == ["tx_night_close"]
+    assert errs[0]["last_ok"] == "2026-12-08" and "OSError" in errs[0]["error"]
+
+
+def test_no_errors_means_no_alert(tmp_path):
+    from pool import run as pr
+    st = Store(tmp_path)
+    st.upsert("tw_calendar", [{"date": d} for d in ("2026-12-09", "2026-12-10", "2026-12-11")])
+    items = {"tx_night": {"status": "ok", "asof": "2026-12-10",
+                          "v": {"trading_date": "2026-12-10", "contract": "202612", "close": 39695.0, "chg": 1050.0}},
+             "tx_day": {"status": "ok", "asof": "2026-12-09", "v": {"contract": "202612", "close": 38633.0}}}
+    assert pr.update_series(st, items, {}, "2026-12-10T06:00:00", "2026-12-10T06:00:00") == []
+
+
+# ───────── 第二次稽核（05）：未來日期大量缺漏不得覆蓋舊日曆 ─────────
+
+def test_future_days_stripped_to_one_is_rejected(tmp_path):
+    today = dt.date(2026, 12, 12)
+    st = Store(tmp_path)
+    load_days(_Cal(_span(today)), st, today, refresh=True)
+    before = {r["date"] for r in st.rows("tw_calendar")}
+    kept = [d for d in _span(today) if d <= "2026-12-12"] + ["2027-03-12"]
+    notes: list = []
+    days = load_days(_Cal(kept), st, today, refresh=True, notes=notes)
+    assert {r["date"] for r in st.rows("tw_calendar")} == before      # 前版保留
+    assert dt.date(2026, 12, 14) in days and any("待確認" in n for n in notes)
+
+
+def test_long_internal_gap_is_rejected(tmp_path):
+    today = dt.date(2026, 12, 12)
+    st = Store(tmp_path)
+    load_days(_Cal(_span(today)), st, today, refresh=True)
+    before = {r["date"] for r in st.rows("tw_calendar")}
+    holed = [d for d in _span(today) if not ("2027-01-04" <= d <= "2027-01-29")]
+    notes: list = []
+    load_days(_Cal(holed), st, today, refresh=True, notes=notes)
+    assert {r["date"] for r in st.rows("tw_calendar")} == before and any("待確認" in n for n in notes)
+
+
+def test_next_trading_day_jump_is_rejected(tmp_path):
+    today = dt.date(2026, 12, 12)
+    st = Store(tmp_path)
+    load_days(_Cal(_span(today)), st, today, refresh=True)
+    before = {r["date"] for r in st.rows("tw_calendar")}
+    # 一次撤回 12/14 起的兩週：下一交易日從 12/14 跳到 12/28
+    pulled = [d for d in _span(today) if not ("2026-12-14" <= d <= "2026-12-25")]
+    notes: list = []
+    load_days(_Cal(pulled), st, today, refresh=True, notes=notes)
+    assert {r["date"] for r in st.rows("tw_calendar")} == before and any("待確認" in n for n in notes)
+
+
+def test_stale_calendar_is_refetched_without_force(tmp_path):
+    """首尾日期還夠，但本機檔案很久沒更新時也要主動重抓。"""
+    import os
+    today = dt.date(2026, 12, 12)
+    st = Store(tmp_path)
+    load_days(_Cal(_span(today)), st, today, refresh=True)
+    pulled = _span(today, drop={"2026-12-15"})
+    cal = _Cal(pulled)
+    calls = []
+    cal.finmind = (lambda *a, **k: calls.append(1) or [{"date": d} for d in pulled])
+    load_days(cal, st, today)                                   # 檔案是新的：不重抓
+    assert calls == []
+    old = dt.datetime(2026, 12, 1).timestamp()
+    os.utime(tmp_path / "series" / "tw_calendar.csv", (old, old))
+    load_days(cal, st, today)                                   # 超過 7 天沒更新：重抓
+    assert calls and dt.date(2026, 12, 15) not in sorted(cal_mod.parse_date(r["date"]) for r in st.rows("tw_calendar"))
