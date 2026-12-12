@@ -42,6 +42,28 @@ def _pos(x) -> bool:
     return not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(x) and x > 0
 
 
+def night_close_row(nv: dict, dv: dict, asof: str, cal: list) -> dict | None:
+    """tx_night_close 的一列；不合規回 None。
+    夜盤歸屬日必須恰好是資料日 asof 在交易日曆上的下一個交易日（tx_day 沿用舊值時不會把別天的夜盤寫到舊日期上）。
+    同契約：day_close＝tx_day 收盤，ref＝close。
+    換月（每月結算日當天早上，夜盤近月已換到次月、tx_day 還是到期月）：day_close＝夜盤收盤−漲跌，
+    也就是夜盤那個契約自己的前一日盤結算價，ref＝settle。期交所 2017-06～2026-12 共 2,321 天逐日核對，
+    「夜盤收盤−漲跌」和同契約前一日結算價完全相同；結算價和收盤價的差 95% 在 14 點以內。"""
+    nxt = next((d for d in sorted(cal) if d > asof), None)
+    if not nxt or str(nv.get("trading_date", "")) != nxt or not nv.get("contract") or not dv.get("contract") or not _pos(nv.get("close")):
+        return None
+    if nv["contract"] == dv["contract"]:
+        ref, src = dv.get("close"), "close"
+    else:
+        chg = nv.get("chg")
+        if isinstance(chg, bool) or not isinstance(chg, (int, float)) or not math.isfinite(chg):
+            return None
+        ref, src = round(nv["close"] - chg, 2), "settle"
+    if not _pos(ref):
+        return None
+    return {"date": asof, "trading_date": nv["trading_date"], "contract": nv["contract"], "day_close": ref, "px": nv["close"], "ref": src}
+
+
 def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso: str | None = None):
     g = lambda n: items.get(n, {}) if items.get(n, {}).get("status") in DONE else None
     if side.get("taiex_hist") and g("taiex"):
@@ -94,12 +116,10 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
         except Exception as ex:  # noqa: BLE001
             print(f"[序列] tx_night_live 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (nt := g("tx_night")) and (dy := g("tx_day")):
-        try:                            # 八成圖卡早上版：夜盤 05:00 收盤與同契約前一日盤收盤，一天一列（夜盤開始日為鍵）
-            nv, dv = nt["v"], dy["v"]
-            if (nv.get("contract") and nv.get("contract") == dv.get("contract") and _pos(nv.get("close")) and _pos(dv.get("close"))
-                    and str(nv.get("trading_date", "")) > dy["asof"]):
-                store.upsert("tx_night_close", [{"date": dy["asof"], "trading_date": nv["trading_date"], "contract": nv["contract"],
-                                                 "day_close": dv["close"], "px": nv["close"]}])
+        try:                            # 八成圖卡早上版：夜盤 05:00 收盤與同契約的前一日盤參考價，一天一列（夜盤開始日為鍵）
+            row = night_close_row(nt["v"], dy["v"], dy["asof"], [r["date"] for r in store.rows("tw_calendar")])
+            if row:
+                store.upsert("tx_night_close", [row])
         except Exception as ex:  # noqa: BLE001
             print(f"[序列] tx_night_close 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
     if (e := g("tx_day")) and (f := (e.get("v") or {}).get("final")):

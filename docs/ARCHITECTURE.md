@@ -127,7 +127,7 @@ series/vix_daily.csv                    date,close,close_1min_avg
 series/margin_daily.csv                 date,balance_bn,short_balance
 series/opt_struct.csv                   選擇權籌碼與波動結構每日一列（影子期帳本，欄位見 pool/optstruct.py 的 SERIES_COLS）
 series/tw_calendar.csv                  date（交易日；每週更新；12/12 起往前抓 130 個日曆日，池要求最早日早於今天 95 天，供八成圖卡的 61 個交易日檢查）
-series/tx_night_close.csv               date（夜盤開始日＝資料日）,trading_date（夜盤歸屬日）,contract,day_close（同契約日盤收盤）,px（05:00 夜盤收盤）；tx_night 與 tx_day 同契約、收盤為正有限數、歸屬日晚於資料日才寫（八成圖卡早上版用，2026-12-12 新增）
+series/tx_night_close.csv               date（夜盤開始日＝資料日）,trading_date（夜盤歸屬日，必須是資料日的下一個交易日）,contract,day_close,px（05:00 夜盤收盤）,ref；同契約時 day_close＝tx_day 收盤（ref=close）；每月結算日早上契約不同月時 day_close＝夜盤收盤−漲跌，即夜盤契約自己的前一日結算價（ref=settle）。八成圖卡早上版用（2026-12-12 新增）
 series/availability.csv                 date,item,first_ok_at,src（最近 60 天）
 logs/backfill.json                      最近一次歷史回補的日期與結果（同一天只試一次）
 logs/run_log.csv                        run_at,trigger,scheduled_for,delay_min,filled,pending,missing,conflict,seconds,note
