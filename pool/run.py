@@ -34,7 +34,10 @@ def load_days(http, store: Store, today: dt.date, refresh: bool = False, notes: 
             notes.append(msg)
     rows = store.rows("tw_calendar")
     days = sorted(parse_date(r["date"]) for r in rows)
-    if refresh or not cal_mod.enough(days, today, back=cal_mod.POOL_BACK):
+    age = store.age_days("tw_calendar")
+    # 首尾日期夠不代表內容還新：來源事後修正過的日子不會自己浮出來，所以超過 CAL_MAX_AGE_DAYS 就主動重抓
+    stale = age is not None and age > cal_mod.CAL_MAX_AGE_DAYS
+    if refresh or stale or not cal_mod.enough(days, today, back=cal_mod.POOL_BACK):
         try:
             got = cal_mod.fetch_days(http, today)
         except Exception as ex:  # noqa: BLE001
@@ -89,7 +92,24 @@ def night_close_row(nv: dict, dv: dict, asof: str, cal: list) -> dict | None:
     return {"date": asof, "trading_date": nv["trading_date"], "contract": nv["contract"], "day_close": ref, "px": nv["close"], "ref": src}
 
 
-def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso: str | None = None):
+def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso: str | None = None) -> list:
+    """把本次取得的值寫進各序列。回傳寫入失敗的序列清單（每筆含序列名、原因與該序列最後一筆的日期）。
+
+    原本失敗只往錯誤輸出印一行，最新摘要照常更新、健康檢查也沒有警示，下游分不出哪一個序列沒跟上
+    （2026-12-12 第二次稽核 01）。失敗要能被看見，而且不影響其他獨立項目照常更新。"""
+    errs: list = []
+
+    def _last_date(name):
+        try:
+            rows = store.rows(name)
+        except OSError:
+            return ""
+        return rows[-1]["date"] if rows else ""
+
+    def _fail(name, ex):
+        errs.append({"series": name, "error": f"{type(ex).__name__}：{str(ex)[:80]}", "last_ok": _last_date(name)})
+        print(f"[序列] {name} 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+
     g = lambda n: items.get(n, {}) if items.get(n, {}).get("status") in DONE else None
     if side.get("taiex_hist") and g("taiex"):
         # 側帶的加權歷史只在主項目通過檢核後才寫，而且逐列檢核：收盤不是正的有限數就略過（#23 第 4 項：
@@ -139,7 +159,7 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
             store.upsert("tx_night_live", [{"date": e["asof"], **{k: e["v"].get(k) for k in
                                             ("contract", "price", "time", "volume", "day_close", "fetched_at")}}])
         except Exception as ex:  # noqa: BLE001
-            print(f"[序列] tx_night_live 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+            _fail("tx_night_live", ex)
     if (nt := g("tx_night")) and (dy := g("tx_day")):
         try:                            # 八成圖卡早上版：夜盤 05:00 收盤與同契約的前一日盤參考價，一天一列（夜盤開始日為鍵）
             row = night_close_row(nt["v"], dy["v"], dy["asof"], [r["date"] for r in store.rows("tw_calendar")])
@@ -156,7 +176,7 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
                                       else (wall_iso or cal_mod.now_tw().isoformat(timespec="seconds")))
                 store.upsert("tx_night_close", [row])
         except Exception as ex:  # noqa: BLE001
-            print(f"[序列] tx_night_close 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+            _fail("tx_night_close", ex)
     if (e := g("tx_day")) and (f := (e.get("v") or {}).get("final")):
         try:                            # 月結算日的最後結算價留成序列：當晚沒抓到、事後補跑該日（--date）也能讓命題帳本補結（#422）
             # first_ok_at 用實際時鐘（--date 補跑時 now 是該日 18:00 的視角，不能拿來當取得時間），同一筆值重寫時保留第一次
@@ -166,13 +186,17 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
             store.upsert("tx_final", [{"date": e["asof"], "contract": f["contract"], "settle": f["settle"], "src": e.get("src", ""),
                                        "first_ok_at": first}])
         except Exception as ex:  # noqa: BLE001
-            print(f"[序列] tx_final 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
+            _fail("tx_final", ex)
     if (e := g("opt_struct")):
         store.upsert("opt_struct", [_opt_row(e["asof"], e["v"])])
     avail = [{"date": e["asof"], "item": n, "first_ok_at": now_iso, "src": e.get("src", "")}
              for n, e in items.items() if e.get("status") in DONE and e.get("fresh")]
     if avail:
-        store.upsert("availability", avail)
+        try:
+            store.upsert("availability", avail)
+        except Exception as ex:  # noqa: BLE001
+            _fail("availability", ex)
+    return errs
 
 
 def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck=False, trigger="manual",
@@ -241,7 +265,9 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
             if (cfg.get("key") and cfg["group"] == "tw_close" and name not in recheck_failed
                     and (e.get("status") not in DONE or e.get("asof") != dg._target(cfg["group"], cal))):
                 recheck_failed.append(name)
-    update_series(store, items, ctx.side, now.isoformat(timespec="seconds"))
+    series_errors = update_series(store, items, ctx.side, now.isoformat(timespec="seconds")) or []
+    for e in series_errors:
+        notes.append(f"序列 {e['series']} 未同步（{e['error']}），最後一筆 {e['last_ok'] or '無'}，請勿採用該序列")
     tc = items.get("taiex", {}).get("v", {}).get("close") if items.get("taiex", {}).get("status") in DONE else None
     vc = items.get("vix", {}).get("v", {}).get("close") if items.get("vix", {}).get("status") in DONE else None
     derived = derive(store.rows("taiex_daily"), tc, vc, cal["tw_last"], days)
@@ -279,7 +305,8 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     # bad 與 clock_late 分開存：報告端可只沿用資料健康狀態，時鐘延遲改依 run_log 的時間窗判斷
     if getattr(http, "token_state", "none") == "invalid":
         notes.append(f"FinMind 金鑰被拒（{getattr(http, 'token_reason', '原因不明')}），本次改用免金鑰額度")
-    health = {"alert": bool(bad) or late, "bad": bad, "clock_late": late, "token": getattr(http, "token_state", "none"),
+    health = {"alert": bool(bad) or late or bool(series_errors), "bad": bad, "clock_late": late,
+              "series_errors": series_errors, "token": getattr(http, "token_state", "none"),
               "notes": notes + [f"{n}：{items[n]['status']}" for n in bad]
               + ([f"時鐘觸發延遲 {delay} 分（應於 {scheduled_for[11:16]} 執行）"] if late else [])}
     out = {"schema": cat["schema"], "generated_at": now.isoformat(timespec="seconds"),

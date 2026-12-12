@@ -129,6 +129,14 @@ class Store:
     def _path(self, name):
         return self.root / "series" / f"{name}.csv"
 
+    def age_days(self, name) -> float | None:
+        """序列檔距今幾天沒有更新；檔案不存在回 None。"""
+        try:
+            m = self._path(name).stat().st_mtime
+        except OSError:
+            return None
+        return (dt.datetime.now().timestamp() - m) / 86400
+
     def rows(self, name):
         """讀序列。檔案還沒建立才回空表；其他讀取錯誤（I/O 錯誤、權限、是目錄）一律丟出。
         原本把所有 OSError 都當成空資料：讀檔失敗時 upsert 會以為歷史是空的，

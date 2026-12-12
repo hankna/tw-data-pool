@@ -41,27 +41,41 @@ def enough(days: list[dt.date], today: dt.date, back: int = 20) -> bool:
     return bool(days) and days[-1] >= today + dt.timedelta(days=10) and days[0] <= today - dt.timedelta(days=back)
 
 
+# 農曆年連假是台灣最長的休市，含前後週末約 9～12 天，門檻要留在那之上，否則每年過年前
+# 來源把假期標進日曆時會被自己擋掉、反而卡在舊日曆（2026-12-12 自我稽核時發現 14 天會誤擋）。
+MAX_GAP_DAYS = 16    # 日曆內部允許的最長連續非交易日
+CAL_MAX_AGE_DAYS = 7  # 本機日曆超過這麼多天沒更新就主動重抓，不只看首尾日期夠不夠
+
+
 def replaceable(days: list[dt.date], today: dt.date) -> tuple[dt.date, dt.date] | None:
     """下載結果可以替換本機的哪一段日期；不足以替換就回 None（保留本機前版）。
 
-    只替換來源這次實際涵蓋的區間 [min, max]，不動更早的歷史：來源有時不理會起始日、只回近期一段
-    （測試樁與實測都看得到），整段替換會把本機既有的舊交易日刪掉。
-    完整性條件：
-    - 至少 MIN_DAYS 天，且往後涵蓋到今天之後 10 天（來源已把未來日曆給齊）；
-    - 區間內「今天以前」的開市日佔週一至週五至少 COVER_MIN，排除來源只回零星幾天的情況。
-      台灣一年約 10 個國定假日，正常比例約 0.91～0.95。"""
+    只替換來源這次實際涵蓋的區間 [min, max]，不動更早的歷史：來源有時不理會起始日、只回近期一段，
+    整段替換會把本機既有的舊交易日刪掉。完整性條件：
+    - 至少 MIN_DAYS 天，且往後涵蓋到今天之後 10 天；
+    - 今天以前與今天以後，開市日各佔週一至週五至少 COVER_MIN。只看最晚日期不夠：2026-12-12 第二次稽核（05）
+      把未來日期刪到只剩 2027/03/12，144 筆剩 90 筆照樣通過，下一交易日從 12/14 跳到隔年 3/12；
+    - 區間內沒有超過 MAX_GAP_DAYS 的連續非交易日。
+
+    稽核另建議比對前版的下一交易日。實測那一條沒有自己管得到的案例：下一交易日往後跳，不是在
+    回傳的區間內留下長缺口（上面那一條會擋），就是區間起點落在今天之後，而依區間替換的做法，
+    起點之前的本機日期本來就原樣保留、不會被動到。多一條只會多一個在連假前誤擋的機會，所以不加。"""
     if not days:
         return None
     lo, hi = min(days), max(days)
     if len(days) < MIN_DAYS or hi < today + dt.timedelta(days=10):
         return None
-    end = min(hi, today)
-    if end >= lo:
-        wk = [lo + dt.timedelta(days=i) for i in range((end - lo).days + 1)]
+    for a, b in ((lo, min(hi, today)), (today + dt.timedelta(days=1), hi)):
+        if b < a:
+            continue
+        wk = [a + dt.timedelta(days=i) for i in range((b - a).days + 1)]
         wk = [d for d in wk if d.weekday() < 5]
-        have = len([d for d in days if lo <= d <= end])
+        have = len([d for d in days if a <= d <= b])
         if wk and have < COVER_MIN * len(wk):
             return None
+    ds = sorted(days)
+    if max([(b - a).days for a, b in zip(ds, ds[1:])] or [0]) > MAX_GAP_DAYS:
+        return None
     return lo, hi
 
 
