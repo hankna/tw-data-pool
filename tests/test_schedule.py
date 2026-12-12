@@ -83,7 +83,7 @@ def _recheck_run(tmp_path, monkeypatch, now, ok=False):
         monkeypatch.setattr(pr.dg, "resolve", lambda name, cfg, ctx, policy: {"status": "pending", "asof": None})
     days = [dt.date(2026, 10, 1) + dt.timedelta(days=i) for i in range(120)]
     days = [d for d in days if d.weekday() < 5]
-    monkeypatch.setattr(pr, "load_days", lambda http, store, today, refresh=False: days)
+    monkeypatch.setattr(pr, "load_days", lambda http, store, today, refresh=False, notes=None: days)
     return pr.run(object(), Store(tmp_path), now, recheck=True, trigger="schedule",
                   scheduled_for="2026-11-25T05:12:00+08:00")
 

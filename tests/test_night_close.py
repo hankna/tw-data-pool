@@ -26,10 +26,26 @@ def items(night_contract="202612", day_contract="202612", night_close=39695.0, d
 
 def test_writes_one_row_keyed_by_data_day(tmp_path):
     st = store_with_cal(tmp_path)
-    update_series(st, items(), {}, "x")
-    update_series(st, items(night_close=39700.0), {}, "x")        # 同一天重寫覆蓋，不重複
+    update_series(st, items(), {}, "x", "2026-12-10T07:49:59")
+    update_series(st, items(night_close=39700.0), {}, "x", "2026-12-10T08:10:00")   # 同一天重寫覆蓋，不重複
     assert st.rows("tx_night_close") == [{"date": "2026-12-09", "trading_date": "2026-12-10", "contract": "202612",
-                                          "day_close": "38633.0", "px": "39700.0", "ref": "close"}]
+                                          "day_close": "38633.0", "px": "39700.0", "ref": "close",
+                                          "first_ok_at": "2026-12-10T08:10:00"}]
+
+
+def test_first_ok_at_resets_on_revision_and_holds_when_unchanged(tmp_path):
+    """P1-03：夜盤價事後被修訂，first_ok_at 要改成修訂時刻；數值沒變則保留第一次的時刻。
+    原本只靠 availability 的 date+item 記第一次時間，07:50 之後改過的價格會被當成截止前已知。"""
+    st = store_with_cal(tmp_path)
+    update_series(st, items(night_close=39695.0), {}, "x", "2026-12-10T07:49:59")
+    assert st.rows("tx_night_close")[0]["first_ok_at"] == "2026-12-10T07:49:59"
+    update_series(st, items(night_close=39695.0), {}, "x", "2026-12-10T08:10:00")   # 同一組數值重抓：不改時刻
+    assert st.rows("tx_night_close")[0]["first_ok_at"] == "2026-12-10T07:49:59"
+    update_series(st, items(night_close=39830.0), {}, "x", "2026-12-10T08:10:00")   # 修訂：重設
+    r = st.rows("tx_night_close")[0]
+    assert r["px"] == "39830.0" and r["first_ok_at"] == "2026-12-10T08:10:00"
+    update_series(st, items(night_close=39830.0, day_close=38600.0), {}, "x", "2026-12-10T08:40:00")  # 參考價改了也算修訂
+    assert st.rows("tx_night_close")[0]["first_ok_at"] == "2026-12-10T08:40:00"
 
 
 @pytest.mark.parametrize("kw", [
@@ -51,9 +67,10 @@ def test_rejects_bad_rows(tmp_path, kw):
 def test_rollover_uses_night_contract_own_settle(tmp_path):
     """每月結算日早上：夜盤近月已是次月、tx_day 還是到期月。參考價改用夜盤收盤−漲跌（同契約前一日結算價）。"""
     st = store_with_cal(tmp_path)
-    update_series(st, items(night_contract="202701", night_close=39800.0, chg=-120.5), {}, "x")
+    update_series(st, items(night_contract="202701", night_close=39800.0, chg=-120.5), {}, "x", "2026-12-10T05:12:00")
     assert st.rows("tx_night_close") == [{"date": "2026-12-09", "trading_date": "2026-12-10", "contract": "202701",
-                                          "day_close": "39920.5", "px": "39800.0", "ref": "settle"}]
+                                          "day_close": "39920.5", "px": "39800.0", "ref": "settle",
+                                          "first_ok_at": "2026-12-10T05:12:00"}]
 
 
 def test_old_rows_without_ref_column_survive(tmp_path):
