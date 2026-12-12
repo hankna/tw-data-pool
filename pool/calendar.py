@@ -19,9 +19,19 @@ POOL_BACK = 95    # 池的日曆最早日至少要早於今天 95 天
 BACK_DAYS = 130   # 往前抓 130 個日曆日：八成圖卡要求日曆涵蓋資料日前 60 個交易日（至少 61 個），含長假仍夠
 
 
+FWD_DAYS = 90     # 往後抓 90 個日曆日
+COVER_MIN = 0.80  # 下載結果至少要涵蓋區間內過去段這麼高比例的週一至週五，才視為完整、可替換該區間
+MIN_DAYS = 20     # 下載結果至少要有這麼多天，才視為有內容
+
+
+def window(today: dt.date) -> tuple[dt.date, dt.date]:
+    """每次向來源索取、也是本機可替換的日期區間 [lo, hi]。"""
+    return today - dt.timedelta(days=BACK_DAYS), today + dt.timedelta(days=FWD_DAYS)
+
+
 def fetch_days(http, today: dt.date) -> list[dt.date]:
-    rows = http.finmind("TaiwanStockTradingDate", None,
-                        iso(today - dt.timedelta(days=BACK_DAYS)), iso(today + dt.timedelta(days=90)))
+    lo, hi = window(today)
+    rows = http.finmind("TaiwanStockTradingDate", None, iso(lo), iso(hi))
     return sorted({parse_date(r["date"]) for r in rows})
 
 
@@ -29,6 +39,30 @@ def enough(days: list[dt.date], today: dt.date, back: int = 20) -> bool:
     """日曆要涵蓋到今天之後至少 10 天、往前至少 back 天，否則視為過期、需重抓。
     池本身（load_days）要求往前 95 天（八成圖卡的 61 個交易日），報告端與備援閘門維持 20 天。"""
     return bool(days) and days[-1] >= today + dt.timedelta(days=10) and days[0] <= today - dt.timedelta(days=back)
+
+
+def replaceable(days: list[dt.date], today: dt.date) -> tuple[dt.date, dt.date] | None:
+    """下載結果可以替換本機的哪一段日期；不足以替換就回 None（保留本機前版）。
+
+    只替換來源這次實際涵蓋的區間 [min, max]，不動更早的歷史：來源有時不理會起始日、只回近期一段
+    （測試樁與實測都看得到），整段替換會把本機既有的舊交易日刪掉。
+    完整性條件：
+    - 至少 MIN_DAYS 天，且往後涵蓋到今天之後 10 天（來源已把未來日曆給齊）；
+    - 區間內「今天以前」的開市日佔週一至週五至少 COVER_MIN，排除來源只回零星幾天的情況。
+      台灣一年約 10 個國定假日，正常比例約 0.91～0.95。"""
+    if not days:
+        return None
+    lo, hi = min(days), max(days)
+    if len(days) < MIN_DAYS or hi < today + dt.timedelta(days=10):
+        return None
+    end = min(hi, today)
+    if end >= lo:
+        wk = [lo + dt.timedelta(days=i) for i in range((end - lo).days + 1)]
+        wk = [d for d in wk if d.weekday() < 5]
+        have = len([d for d in days if lo <= d <= end])
+        if wk and have < COVER_MIN * len(wk):
+            return None
+    return lo, hi
 
 
 def _easter(y: int) -> dt.date:

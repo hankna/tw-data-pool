@@ -27,7 +27,7 @@ SERIES = {
     "tw_calendar": ["date"],
     "availability": ["date", "item", "first_ok_at", "src"],
     "tx_night_live": ["date", "contract", "price", "time", "volume", "day_close", "fetched_at"],
-    "tx_night_close": ["date", "trading_date", "contract", "day_close", "px", "ref"],   # 05:00 夜盤收盤；date＝夜盤開始日（資料日）；day_close 為同契約前一日盤收盤（ref=close）或結算價（換月日，ref=settle）
+    "tx_night_close": ["date", "trading_date", "contract", "day_close", "px", "ref", "first_ok_at"],   # 05:00 夜盤收盤；date＝夜盤開始日（資料日）；day_close 為同契約前一日盤收盤（ref=close）或結算價（換月日，ref=settle）；first_ok_at＝這一組數值（契約、夜盤價、參考價）首次取得的實際時刻，修訂後重設
     "tx_final": ["date", "contract", "settle", "src", "first_ok_at"],          # 月結算日的到期契約最後結算價（#422）
 }
 RUN_LOG = ["run_at", "trigger", "scheduled_for", "delay_min", "filled", "pending", "missing", "conflict", "seconds", "note"]
@@ -130,11 +130,31 @@ class Store:
         return self.root / "series" / f"{name}.csv"
 
     def rows(self, name):
+        """讀序列。檔案還沒建立才回空表；其他讀取錯誤（I/O 錯誤、權限、是目錄）一律丟出。
+        原本把所有 OSError 都當成空資料：讀檔失敗時 upsert 會以為歷史是空的，
+        接著安全替換檔案，整份歷史只剩這次新增的列（2026-12-12 GitHub 品質評估 P1-01）。"""
         try:
             with open(self._path(name), encoding="utf-8", newline="") as f:
                 return list(csv.DictReader(f))
-        except OSError:
+        except FileNotFoundError:
             return []
+        except NotADirectoryError:   # series/ 這一段路徑還不存在，等同尚未建立
+            return []
+
+    def replace_range(self, name, new_rows, lo: str, hi: str):
+        """只替換 [lo, hi] 這段日期：區間內改用 new_rows，區間外的歷史原樣保留。
+        用於來源會「撤回」日期的序列（交易日曆）：upsert 只覆蓋同日期，撤回的日期會留在本機檔案裡
+        （2026-12-12 GitHub 品質評估 P2-05）。"""
+        cols = SERIES[name]
+        if not lo or not hi or lo > hi:
+            raise ValueError(f"replace_range 區間不合法：{lo}～{hi}")
+        keep = [r for r in self.rows(name) if not (lo <= r["date"] <= hi)]
+        add = [{c: str("" if r.get(c) is None else r.get(c)) for c in cols} for r in new_rows
+               if lo <= str(r["date"]) <= hi]
+        out = sorted({r["date"]: r for r in keep + add}.values(), key=lambda r: r["date"])
+        p = self._path(name)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(p, _csv_text(cols, out))
 
     def upsert(self, name, new_rows):
         """依 date（availability 依 date+item）覆蓋同鍵、其餘保留；日期遞增排序。"""

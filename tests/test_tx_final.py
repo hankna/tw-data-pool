@@ -138,7 +138,7 @@ def test_cli_date_backfill_writes_tx_final(monkeypatch, tmp_path):
     import pool.run as pr
     from pool import calendar as cal_mod, digest as dg
     days = [dt.date(2026, 12, x) for x in (14, 15, 16, 17, 18)]
-    monkeypatch.setattr(pr, "load_days", lambda http, store, today, refresh=False: days)
+    monkeypatch.setattr(pr, "load_days", lambda http, store, today, refresh=False, notes=None: days)
     monkeypatch.setattr(pr, "Http", lambda: None)
     cat = dg.load_catalog()
     monkeypatch.setattr(dg, "load_catalog", lambda: {**cat, "items": {"tx_day": cat["items"]["tx_day"]}})

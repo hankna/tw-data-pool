@@ -23,23 +23,48 @@ TIMEOUT_H = 4   # 過預計公布時間 4 小時仍未公布，由 pending 改�
 CLOCK_LATE_MIN = 30   # 時鐘觸發的執行晚於時段這麼多分鐘，health 標警示
 
 
-def load_days(http, store: Store, today: dt.date, refresh: bool = False):
+def load_days(http, store: Store, today: dt.date, refresh: bool = False, notes: list | None = None):
+    """交易日曆：本機夠新就直接用，否則重抓。
+
+    重抓成功而且完整時，用 replace_range 替換整個索取區間：來源撤回的日期要跟著消失。
+    原本用 upsert 只覆蓋同日期，撤回的日期會留在本機檔案裡，下一次讀取又回到舊日期
+    （2026-12-12 GitHub 品質評估 P2-05）。下載結果不完整就保留前版並標示資料待確認。"""
+    def _note(msg):
+        if notes is not None:
+            notes.append(msg)
     rows = store.rows("tw_calendar")
     days = sorted(parse_date(r["date"]) for r in rows)
     if refresh or not cal_mod.enough(days, today, back=cal_mod.POOL_BACK):
         try:
-            days = cal_mod.fetch_days(http, today)
-            store.upsert("tw_calendar", [{"date": iso(d)} for d in days])
-        except Exception:  # noqa: BLE001
-            if not days:   # 完全沒有日曆：退而用「週一至週五」，國定假日會誤判，健康檢查會標註
-                days = [today - dt.timedelta(days=60) + dt.timedelta(days=i) for i in range(160)]
-                days = [d for d in days if d.weekday() < 5]
+            got = cal_mod.fetch_days(http, today)
+        except Exception as ex:  # noqa: BLE001
+            got = None
+            _note(f"交易日曆重抓失敗（{type(ex).__name__}），沿用本機前版，資料待確認")
+        if got is not None:
+            rng = cal_mod.replaceable(got, today)
+            if rng:
+                store.replace_range("tw_calendar", [{"date": iso(d)} for d in got], iso(rng[0]), iso(rng[1]))
+                days = sorted(set(parse_date(r["date"]) for r in store.rows("tw_calendar")))
+            else:
+                _note(f"交易日曆下載結果不完整（{len(got)} 天），保留本機前版，資料待確認")
+        if not days:   # 完全沒有日曆：退而用「週一至週五」，國定假日會誤判，健康檢查會標註
+            days = [today - dt.timedelta(days=60) + dt.timedelta(days=i) for i in range(160)]
+            days = [d for d in days if d.weekday() < 5]
+            _note("沒有交易日曆，暫以週一至週五推算，國定假日會誤判")
     return days
 
 
 def _pos(x) -> bool:
     """正的有限實數（布林不算）。"""
     return not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(x) and x > 0
+
+
+def _same_num(a, b) -> bool:
+    """兩個值當作數字看是否相同（字串、浮點混用都可）；不能轉成數字就算不同。"""
+    try:
+        return abs(float(a) - float(b)) < 1e-9
+    except (TypeError, ValueError):
+        return False
 
 
 def night_close_row(nv: dict, dv: dict, asof: str, cal: list) -> dict | None:
@@ -119,6 +144,16 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
         try:                            # 八成圖卡早上版：夜盤 05:00 收盤與同契約的前一日盤參考價，一天一列（夜盤開始日為鍵）
             row = night_close_row(nt["v"], dy["v"], dy["asof"], [r["date"] for r in store.rows("tw_calendar")])
             if row:
+                # first_ok_at 綁在「這一組數值」上：契約、夜盤價或參考價任一改變（夜盤價事後被修訂）就重設為修訂時刻。
+                # 原本只靠 availability 的 date+item 記第一次取得時間，07:50 之後改過的夜盤價會沿用修訂前的時間，
+                # 判決層會把截止後才知道的價格當成截止前已知（2026-12-12 GitHub 品質評估 P1-03）。
+                old_n = next((r for r in store.rows("tx_night_close") if r["date"] == row["date"]), None)
+                same_n = (old_n and old_n.get("contract") == str(row["contract"])
+                          and _same_num(old_n.get("px"), row.get("px"))
+                          and _same_num(old_n.get("day_close"), row.get("day_close"))
+                          and old_n.get("ref") == str(row.get("ref")) and old_n.get("first_ok_at"))
+                row["first_ok_at"] = (old_n["first_ok_at"] if same_n
+                                      else (wall_iso or cal_mod.now_tw().isoformat(timespec="seconds")))
                 store.upsert("tx_night_close", [row])
         except Exception as ex:  # noqa: BLE001
             print(f"[序列] tx_night_close 寫入失敗：{type(ex).__name__}：{str(ex)[:80]}", file=sys.stderr)
@@ -126,12 +161,7 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
         try:                            # 月結算日的最後結算價留成序列：當晚沒抓到、事後補跑該日（--date）也能讓命題帳本補結（#422）
             # first_ok_at 用實際時鐘（--date 補跑時 now 是該日 18:00 的視角，不能拿來當取得時間），同一筆值重寫時保留第一次
             old = next((r for r in store.rows("tx_final") if r["date"] == e["asof"]), None)
-            def _same_px(a, b):
-                try:
-                    return abs(float(a) - float(b)) < 1e-9
-                except (TypeError, ValueError):
-                    return False
-            same = old and old["contract"] == str(f["contract"]) and _same_px(old["settle"], f["settle"]) and old.get("first_ok_at")
+            same = old and old["contract"] == str(f["contract"]) and _same_num(old["settle"], f["settle"]) and old.get("first_ok_at")
             first = old["first_ok_at"] if same else (wall_iso or cal_mod.now_tw().isoformat(timespec="seconds"))
             store.upsert("tx_final", [{"date": e["asof"], "contract": f["contract"], "settle": f["settle"], "src": e.get("src", ""),
                                        "first_ok_at": first}])
@@ -150,7 +180,8 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     t0 = time.time()
     cat = catalog or dg.load_catalog()
     policy = cat.get("source_policy", "official_first")
-    days = load_days(http, store, now.date())
+    cal_notes: list = []
+    days = load_days(http, store, now.date(), notes=cal_notes)
     cal = cal_mod.compute(now, days)
     # 05:12 修訂重抓要查的是「原時段當下的目標日」。執行延遲到目標日已換（過了下一個收盤）就略過，
     # 否則會把當天的資料當成修訂重抓，前一交易日的修訂反而沒查到。目標日沒變就照常重抓，不論晚多久。
@@ -161,7 +192,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     old = store.read_digest() or {}
     old_items = old.get("items", {})
     ctx = Ctx(http=http, cal=cal, now=now, days=days, series=store)
-    items, notes, recheck_failed = {}, [], []
+    items, notes, recheck_failed = {}, list(cal_notes), []
     if skip_recheck:
         notes.append(f"修訂重抓略過（應於 {scheduled_for[5:16].replace('T', ' ')} 執行，執行時目標日已換），前一交易日的修訂未檢查")
     for name, cfg in cat["items"].items():
