@@ -1,5 +1,4 @@
 run_at,trigger,scheduled_for,delay_min,filled,pending,missing,conflict,seconds,note
-2026-11-25T21:52:16+08:00,clock,2026-11-25T21:52:00+08:00,0.3,1,0,0,0,1.3,
 2026-11-25T22:09:30+08:00,workflow_dispatch,,,0,0,0,0,1.0,
 2026-11-25T22:34:38+08:00,workflow_dispatch,,,0,0,0,0,1.2,FinMind 金鑰被拒（HTTP 400（TaiwanExchangeRate）），本次改用免金鑰額度
 2026-11-25T22:41:28+08:00,workflow_dispatch,,,0,0,0,0,0.9,FinMind 金鑰被拒（HTTP 400（TaiwanExchangeRate）），本次改用免金鑰額度
@@ -299,3 +298,4 @@ run_at,trigger,scheduled_for,delay_min,filled,pending,missing,conflict,seconds,n
 2026-12-12T14:37:54+08:00,schedule,2026-12-11T21:22:00+08:00,1035.9,0,0,1,0,5.4,
 2026-12-12T14:48:10+08:00,schedule,2026-12-11T21:52:00+08:00,1016.2,0,0,1,0,6.2,
 2026-12-12T16:15:17+08:00,clock,,,0,0,1,0,5.9,
+2026-12-12T19:00:11+08:00,schedule,2026-12-12T05:12:00+08:00,828.2,0,0,1,0,23.4,recheck=ok;

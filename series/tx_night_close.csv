@@ -1,2 +1,2 @@
-date,trading_date,contract,day_close,px,ref
-2026-12-11,2026-12-14,202612,36554.0,37301.0,close
+date,trading_date,contract,day_close,px,ref,first_ok_at
+2026-12-11,2026-12-14,202612,36554.0,37301.0,close,2026-12-12T19:00:30+08:00
