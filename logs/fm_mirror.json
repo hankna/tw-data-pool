@@ -1,21 +1,21 @@
 {
- "at": "2026-12-14T15:22:15+08:00",
+ "at": "2026-12-14T16:17:36+08:00",
  "D": "2026-12-14",
  "series": {
   "fm_mtx_inst": {
-   "fetched": 30,
+   "fetched": 21,
    "first": "2024-10-04",
    "last": "2026-12-14",
    "rows": 1599
   },
   "fm_mtx_daily": {
-   "fetched": 73,
+   "fetched": 50,
    "first": "2024-10-04",
    "last": "2026-12-14",
    "rows": 4100
   },
   "fm_tx_daily": {
-   "fetched": 60,
+   "fetched": 42,
    "first": "2023-03-22",
    "last": "2026-12-14",
    "rows": 5442
