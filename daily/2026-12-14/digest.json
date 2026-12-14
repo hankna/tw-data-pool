@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-14T14:16:29+08:00",
- "snapshot_id": "ab39d7a9",
+ "generated_at": "2026-12-14T15:22:09+08:00",
+ "snapshot_id": "ea6ba5d0",
  "calendar": {
   "tw_last": "2026-12-14",
   "tw_prev": "2026-12-11",
@@ -10,8 +10,19 @@
  },
  "items": {
   "taiex": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-14",
+   "status": "ok",
+   "src": "FinMind:TaiwanStockPrice",
+   "v": {
+    "open": 37321.96,
+    "high": 37811.58,
+    "low": 36908.37,
+    "close": 37028.17,
+    "chg": 213.78,
+    "chg_pct": 0.58,
+    "turnover_bn": 6314.6
+   },
+   "xcheck": "match"
   },
   "sector_idx": {
    "asof": "2026-12-14",
@@ -51,12 +62,27 @@
    }
   },
   "tpex": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-14",
+   "status": "ok",
+   "src": "FinMind:TaiwanStockPrice",
+   "v": {
+    "close": 286.98,
+    "chg_pct": -1.28
+   }
   },
   "inst_spot": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-14",
+   "status": "ok",
+   "src": "TWSE:BFI82U",
+   "v": {
+    "foreign_bn": 249.07,
+    "trust_bn": -30.66,
+    "dealer_bn": 1.55,
+    "dealer_self_bn": -3.56,
+    "dealer_hedge_bn": 5.1,
+    "total_bn": 219.97
+   },
+   "xcheck": "match"
   },
   "fut_inst": {
    "status": "pending",
@@ -200,14 +226,10 @@
   }
  },
  "derived": {
-  "rv20_annual_pct": null,
-  "sigma1_rv_pts": null,
+  "rv20_annual_pct": 59.08,
+  "sigma1_rv_pts": 1378.0,
   "sigma1_vix_pts": null,
   "closes_7": [
-   [
-    "2026-12-03",
-    42043.09
-   ],
    [
     "2026-12-04",
     40963.46
@@ -231,6 +253,10 @@
    [
     "2026-12-11",
     36814.39
+   ],
+   [
+    "2026-12-14",
+    37028.17
    ]
   ],
   "fi_cost": null,
