@@ -24,6 +24,30 @@ def _real(x) -> bool:
     return isinstance(x, float) and math.isfinite(x)
 
 
+def _check_ohlc(v: dict, hi: float) -> None:
+    """加權指數開高低收一致：low ≤ min(open, close)、high ≥ max(open, close)，且 high ≥ low。
+    TWSE 備援來源抓不到開高低時是 None，缺的欄位不檢查；有值卻不是正的有限實數就拒收。"""
+    got = {}
+    for k in ("open", "high", "low"):
+        x = v.get(k)
+        if x is None:
+            continue
+        if not (_real(x) and 0 < x <= hi):
+            raise SourceError(f"加權 {k} {x!r} 不是合理範圍內的正有限數")
+        got[k] = x
+    c = v["close"]
+    for k in ("open", "close"):
+        x = c if k == "close" else got.get("open")
+        if x is None:
+            continue
+        if "low" in got and got["low"] > x:
+            raise SourceError(f"加權最低 {got['low']} 高於{'收盤' if k == 'close' else '開盤'} {x}")
+        if "high" in got and got["high"] < x:
+            raise SourceError(f"加權最高 {got['high']} 低於{'收盤' if k == 'close' else '開盤'} {x}")
+    if "high" in got and "low" in got and got["high"] < got["low"]:
+        raise SourceError(f"加權最高 {got['high']} 低於最低 {got['low']}")
+
+
 def check(name: str, v: dict, cfg: dict) -> None:
     if name == "sector_idx" and "tsmc" in v:      # 選填的台積電獨立驗證：三個欄位任一無效，移除整個 tsmc，保留五個必填指數
         t = v["tsmc"]
@@ -43,6 +67,7 @@ def check(name: str, v: dict, cfg: dict) -> None:
             raise SourceError(f"加權漲跌幅 {v['chg_pct']}% 超過 {rule['abs_chg_pct_max']}%")
         if v["turnover_bn"] < rule["turnover_bn_min"]:
             raise SourceError("加權成交金額過小")
+        _check_ohlc(v, hi)
     if name == "sector_idx":
         for k, x in v.items():
             if k == "tsmc":
