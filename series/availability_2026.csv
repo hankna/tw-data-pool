@@ -330,7 +330,9 @@ date,item,rev,seen_at,pub_at,src,value_sha256,backfill,first_ok_at
 2026-12-14,us_yield,0,,,USTreasury:par-yield-curve-rates,,,2026-12-15T05:12:08+08:00
 2026-12-14,usd_twd,0,,,FinMind:TaiwanExchangeRate,,,2026-12-14T17:32:09+08:00
 2026-12-14,vix,0,,,TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt,,,2026-12-14T16:17:08+08:00
+2026-12-15,inst_spot,0,2026-12-15T15:22:09+08:00,,TWSE:BFI82U,227970f4319c70ff62b5771b23ce1d3dd92334912478624f6ca5e91606b23838,false,2026-12-15T15:22:09+08:00
 2026-12-15,sector_idx,0,,,TWSE:MI_INDEX,,,2026-12-15T14:12:09+08:00
 2026-12-15,taiex,0,2026-12-15T14:58:26+08:00,,TWSE:MI_INDEX,b5b74953916c7d36a8a6278361b3c54dc9bdc17fa22e1dfa31d49bc10fc48646,false,2026-12-15T14:58:26+08:00
 2026-12-15,tpex,0,2026-12-15T14:58:26+08:00,,FinMind:TaiwanStockPrice,d9e000a9bce6f31b5973aec87d6cb5fc2d0b7ac60b85a08e0a9cb2243d4bf5dc,false,2026-12-15T14:58:26+08:00
 2026-12-15,tx_night,0,,,TAIFEX:futDataDown,,,2026-12-15T06:02:08+08:00
+2026-12-15,vix,0,2026-12-15T15:22:10+08:00,,FinMind:TaiwanOptionVix,e66df87825045559385b80f48629877aafdbf50b44cd7e29902aac42fc9acf87,false,2026-12-15T15:22:10+08:00
