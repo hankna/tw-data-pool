@@ -455,7 +455,10 @@ def main(argv=None, http=None) -> int:
             na_then.append(name)
             (opt_missing if name in optional else missing).append(name)
             continue
-        if (not stale) and e and e.get("status") == "no_session" and e.get("asof") == tgt:
+        if (cfg["group"] == "tw_night" and not future and e and e.get("status") == "no_session"
+                and e.get("asof") == tgt):
+            # 只限夜盤群組（覆核 #38 指正 2）；快照過期也照用（同一歸屬日的定案，讀穿只會拿到 pending，指正 1），
+            # 資料年齡為負的未來快照不用
             # 夜盤歸屬日沒有開盤（資料池過期限後定案，DP-4）：照實交出，不讀穿、不算缺項，也不沿用別天的值
             out_items[name] = {**e, "via": "pool"}
             no_session.append(name)
