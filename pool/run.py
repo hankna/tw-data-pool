@@ -329,7 +329,8 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                     if done and prev.get("available_at"):
                         # 同一資料日的前幾版留在 prior（最多 PRIOR_KEEP 版）：歷史重跑依可用時間取「當時那一版」（DP-2）。
                         # 建置前沒有可用時間的舊版不留（回放用不到）
-                        old_v = {k: prev[k] for k in ("v", "src", "available_at", "backfill", "rev") if k in prev}
+                        old_v = {k: prev[k] for k in ("v", "src", "status", "xcheck", "alt", "available_at", "backfill", "rev")
+                                 if k in prev}
                         e["prior"] = (list(prev.get("prior") or []) + [old_v])[-PRIOR_KEEP:]
                 else:
                     for k in ("available_at", "backfill", "prior"):
