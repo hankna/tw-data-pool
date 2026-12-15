@@ -204,7 +204,8 @@ def test_legacy_row_then_same_value_backfill_not_a_revision(tmp_path):
     eff = {}
     assert st.append_availability([_row(date="2026-12-12", seen="2026-12-15T10:00:00+08:00", backfill=True)],
                                   today=TODAY, effective=eff) == []
-    assert eff[("2026-12-12", "taiex")]["seen_at"] == "" and eff[("2026-12-12", "taiex")]["first_ok_at"].startswith("2026-12-12T14")
+    x = eff[("2026-12-12", "taiex")]
+    assert x["same"] is False and x["row"]["seen_at"] == "" and x["row"]["first_ok_at"].startswith("2026-12-12T14")
     assert len(st.rows("availability")) == 1
 
 
@@ -298,21 +299,65 @@ def test_hash_exact_beyond_decimal_context_and_float_int_equal():
     assert value_sha256({"a": 0.1}) == value_sha256({"a": 0.1}) and value_sha256({"a": 0.1}) != value_sha256({"a": 0.10000000000000002})
 
 
+def _write_pre_v3(tmp_path, rows):
+    """直接寫入第 3 版之前的列（沒有 hash_v 欄），模擬 DP-1 上線當天以 v1／v2 編碼寫入的紀錄。"""
+    p = tmp_path / "series" / "availability.csv"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("date,item,rev,seen_at,pub_at,src,value_sha256,backfill,first_ok_at\n"
+                 + "".join(f"{d},{it},0,{seen},,x,{h},false,{seen}\n" for d, it, seen, h in rows), "utf-8")
+
+
+def _obs(d, v, backfill=True, reuse=False):
+    from pool.store import legacy_value_sha256s
+    return {"date": d, "item": "taiex", "seen_at": "2026-12-15T10:00:00+08:00", "src": "x", "value_sha256": value_sha256(v),
+            "backfill": backfill, "_alt_hashes": legacy_value_sha256s(v), "_reuse": reuse}
+
+
 def test_rows_hashed_by_older_encoding_are_same_value(tmp_path):
-    """第 2 輪覆核 #41 指正 4：DP-1 上線當天以舊版編碼寫入的雜湊，同值補跑不得新增版本。"""
+    """第 2 輪覆核 #41 指正 4：DP-1 上線當天以舊版編碼寫入的雜湊，同值補跑不得新增版本；
+    第 3 輪覆核 #45 指正 4：整數與整數值浮點互換（2**60 與 float(2**60)）雙向都認得。"""
     from pool.store import _canon_v1, _canon_v2, _sha
+    v = {"close": 23456, "chg": -12.5, "big": float(2 ** 60), "list": [1, 2]}
+    _write_pre_v3(tmp_path, [("2026-12-10", "taiex", "2026-12-10T14:31:00+08:00", _sha(_canon_v1(v))),
+                             ("2026-12-11", "taiex", "2026-12-11T14:31:00+08:00", _sha(_canon_v2(v)))])
     st = Store(tmp_path)
-    v = {"close": 23456, "chg": -12.5, "list": [1, 2]}
-    for i, f in enumerate((_canon_v1, _canon_v2)):
-        d = f"2026-12-1{i}"
-        st.append_availability([{"date": d, "item": "taiex", "seen_at": f"{d}T14:31:00+08:00", "src": "x",
-                                 "value_sha256": _sha(f(v))}], today=TODAY)
-        from pool.store import legacy_value_sha256s
-        add = st.append_availability([{"date": d, "item": "taiex", "seen_at": "2026-12-15T10:00:00+08:00", "src": "x",
-                                       "value_sha256": value_sha256(v), "backfill": True,
-                                       "_alt_hashes": legacy_value_sha256s(v)}], today=TODAY)
-        assert add == []
+    w = {"close": 23456.0, "chg": -12.5, "big": 2 ** 60, "list": [1.0, 2]}      # 同值、整數浮點互換
+    for d in ("2026-12-10", "2026-12-11"):
+        eff = {}
+        assert st.append_availability([_obs(d, w)], today=TODAY, effective=eff) == [] and eff[(d, "taiex")]["same"] is True
     assert len(st.rows("availability")) == 2
+
+
+def test_old_encoding_compat_only_for_pre_v3_rows(tmp_path):
+    """第 3 輪覆核 #45 指正 1：舊編碼相容只對 hash_v 空白的列。第 3 版的列存數字 1，之後觀測到陣列 ["#n","1"]
+    （v2 編碼下兩者相同）必須記成修訂。"""
+    st = Store(tmp_path)
+    st.append_availability([{"date": "2026-12-14", "item": "taiex", "seen_at": "2026-12-14T14:31:00+08:00", "src": "x",
+                             "value_sha256": value_sha256({"a": 1})}], today=TODAY)
+    assert st.rows("availability")[0]["hash_v"] == "3"
+    add = st.append_availability([_obs("2026-12-14", {"a": ["#n", "1"]}, backfill=False)], today=TODAY)
+    assert [x["rev"] for x in add] == ["1"]
+
+
+def test_reused_value_never_appended_when_key_has_a_version(tmp_path):
+    """第 3 輪覆核 #45 指正 3：沿用前一輪的值不是新觀測；同時間戳、不同值也不追加（只在完全沒有紀錄時補寫）。"""
+    st = Store(tmp_path)
+    st.append_availability([_row(seen="2026-12-15T05:12:00+08:00", v={"close": 2.0})], today=TODAY)
+    old = {**_obs("2026-12-14", {"close": 1.0}, backfill=False, reuse=True), "seen_at": "2026-12-15T05:12:00+08:00"}
+    eff = {}
+    assert st.append_availability([old], today=TODAY, effective=eff) == [] and eff[("2026-12-14", "taiex")]["same"] is False
+    assert [r["rev"] for r in st.rows("availability")] == ["0"]
+    assert [x["rev"] for x in st.append_availability([{**old, "date": "2026-12-13"}], today=TODAY)] == ["0"]   # 沒有紀錄：補寫
+
+
+def test_series_sha256_recorded_for_taiex(tmp_path):
+    """taiex 的版本列記 series_sha256（寫進 taiex_daily 的欄位雜湊），供歷史重跑核對序列現值。"""
+    st = Store(tmp_path)
+    runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=_Clock("2026-11-21T07:20:00+08:00"))
+    r = next(x for x in st.rows("availability") if x["item"] == "taiex")
+    s = next(x for x in st.rows("taiex_daily") if x["date"] == r["date"])
+    assert r["series_sha256"] == value_sha256({k: float(s[k]) for k in ("open", "high", "low", "close", "turnover_bn")})
+    assert all(not x["series_sha256"] for x in st.rows("availability") if x["item"] != "taiex")
 
 
 def test_main_file_repaired_from_archive(tmp_path):

@@ -235,6 +235,8 @@ logs/health.json                        每週產生：各項目公布時間分�
 | `pub_at` | 來源自己標的時間，有才填，只供參考（目前沒有來源提供） |
 | `rev`、`value_sha256` | 同一資料日、同一項目的值變了就新增一列版本（rev 加一），不覆蓋舊列；值的雜湊把整數與同值浮點視為相同 |
 | `backfill` | 用 `--date` 補跑取得的值標 `true`（證據級別 L1） |
+| `hash_v` | `value_sha256` 的編碼版本（新列 `3`；空白是 12/15 當天 v1／v2 編碼或舊列，只有這些列才拿舊編碼比對同值） |
+| `series_sha256` | 這一版值寫進序列的欄位雜湊（目前只有 taiex 對 `taiex_daily`），歷史重跑據此核對序列現值 |
 | `first_ok_at` | 相容欄：建置前的舊列只有它（沒有真實取得時間，L1）；新列填這個鍵第一次取得的時間，供只認這一欄的讀取端（tw-index-forecast `verdict_compare.load_avail`） |
 
 - `digest.json` 每個完成項目加 `available_at`（首次取得與修訂時更新；值沒變沿用前一版）；`--date` 補跑取得的另加 `backfill: true`。

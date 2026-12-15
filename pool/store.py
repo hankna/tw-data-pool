@@ -33,7 +33,10 @@ SERIES = {
     # 有才填、只供參考；value_sha256＝值的正規化雜湊；backfill＝用 --date 補跑取得（證據級別 L1）。
     # first_ok_at 是相容欄：建置前的舊列只有它（L1，沒有真實取得時間）；新列填這個鍵第一次取得的時間，
     # 讓只認 first_ok_at 的讀取端（tw-index-forecast verdict_compare.load_avail）照舊可用。
-    "availability": ["date", "item", "rev", "seen_at", "pub_at", "src", "value_sha256", "backfill", "first_ok_at"],
+    # hash_v＝value_sha256 用的編碼版本（2026-12-15 第 3 輪覆核 #45 起新列記 "3"；空白是那之前的 v1／v2 編碼或舊列）；
+    # series_sha256＝這一版值寫進序列的欄位雜湊（目前只有 taiex 對 taiex_daily），讓歷史重跑能核對序列現值是不是這一版
+    "availability": ["date", "item", "rev", "seen_at", "pub_at", "src", "value_sha256", "backfill", "first_ok_at",
+                     "hash_v", "series_sha256"],
     "tx_night_live": ["date", "contract", "price", "time", "volume", "day_close", "fetched_at"],
     "tx_night_close": ["date", "trading_date", "contract", "day_close", "px", "ref", "first_ok_at"],   # 05:00 夜盤收盤；date＝夜盤開始日（資料日）；day_close 為同契約前一日盤收盤（ref=close）或結算價（換月日，ref=settle）；first_ok_at＝這一組數值（契約、夜盤價、參考價）首次取得的實際時刻，修訂後重設
     "tx_final": ["date", "contract", "settle", "src", "first_ok_at"],          # 月結算日的到期契約最後結算價（#422）
@@ -111,14 +114,38 @@ def _sha(obj) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+HASH_V = "3"
+
+
+def _num_variants(v):
+    """整數與整數值浮點互換的兩個變體（舊版編碼對 float(2**60) 與 2**60 的表示不同，第 3 輪覆核 #45 指正 4）。"""
+    def conv(x, to_float):
+        if isinstance(x, bool) or x is None or isinstance(x, str):
+            return x
+        if isinstance(x, int) and to_float:
+            f = float(x)
+            return f if int(f) == x else x
+        if isinstance(x, float) and not to_float and math.isfinite(x) and x.is_integer():
+            return int(x)
+        if isinstance(x, dict):
+            return {k: conv(y, to_float) for k, y in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [conv(y, to_float) for y in x]
+        return x
+    return [v, conv(v, True), conv(v, False)]
+
+
 def legacy_value_sha256s(v) -> list:
-    """同一個值在舊版編碼下的雜湊（v1、v2），版本比對時視為同值。"""
+    """同一個值在舊版編碼（v1、v2，含整數／浮點互換的變體）下的雜湊。只拿來比對 hash_v 空白、確定是舊版編碼的列。"""
     out = []
     for f in (_canon_v1, _canon_v2):
-        try:
-            out.append(_sha(f(v)))
-        except Exception:  # noqa: BLE001
-            continue
+        for x in _num_variants(v):
+            try:
+                h = _sha(f(x))
+            except Exception:  # noqa: BLE001
+                continue
+            if h not in out:
+                out.append(h)
     return out
 
 
@@ -283,7 +310,8 @@ class Store:
     def append_availability(self, new_rows, today: dt.date | None = None, effective: dict | None = None) -> list:
         """availability 版本列只增不改（#23 第 1 項，DP-1）。
 
-        每筆新列帶 date、item、seen_at、src、value_sha256（可選 pub_at、backfill），只送本輪實際取得的值。
+        每筆新列帶 date、item、seen_at、src、value_sha256（可選 pub_at、backfill、series_sha256；不寫進檔案的
+        _alt_hashes＝舊版編碼雜湊、_reuse＝沿用前一輪的值）。
         版本比對看主檔與該年度封存兩邊（取 rev 最大的一版），規則：
         - 最新一版的 value_sha256 相同：略過（同值重寫、補跑取得同一個值都不改既有列）。
         - 最新一版是建置前的舊列（沒有雜湊、沒有取得時間）而新列是補跑：略過。補跑沒有前值可比，分不出是修訂還是同值，
@@ -291,7 +319,8 @@ class Store:
         - 新列的 seen_at 早於最新一版：略過（過時的觀測不能排到新版後面，指正 2）。
         - 其餘新增一版，rev＝主檔與封存的最大值＋1（封存先寫、主檔沒寫成也不會重用 rev，指正 4）。
         主檔留 KEEP_AVAIL_DAYS 天（today 預設系統日期；run 傳實際時鐘的日期）；寫主檔前先把所有列併進
-        series/availability_YYYY.csv，年度封存不刪。effective 給 dict 時，填入每個送進來的鍵處理後的最新一版。
+        series/availability_YYYY.csv，年度封存不刪。effective 給 dict 時，填入每個送進來的鍵處理後的
+        {"row": 最新一版, "same": 最新一版是否就是送進來的值}。沿用的值（_reuse）已有任何一版就不追加，只在完全沒有紀錄時補寫。
         回傳這次新增的列。"""
         cols = SERIES["availability"]
         cur = [_avail_norm(r) for r in self.rows("availability")]
@@ -306,18 +335,25 @@ class Store:
             latest[k] = r                                    # 依 rev 排序，最後一個就是最新一版
             first.setdefault(k, r.get("first_ok_at") or r.get("seen_at") or "")
         added = []
-        alts: dict = {}
+        same_of: dict = {}
         for raw in new_rows:
             n = {c: ("" if raw.get(c) is None else str(raw.get(c))) for c in cols}
-            alts[id(n)] = tuple(raw.get("_alt_hashes") or ())
             if not n["date"] or not n["item"] or not n["seen_at"] or not n["value_sha256"]:
                 raise ValueError(f"availability 新列缺欄位：{n}")
             n["backfill"] = "true" if n["backfill"] in ("true", "True", "1") else "false"
+            n["hash_v"] = HASH_V
             k = (n["date"], n["item"])
             last = latest.get(k)
             if last is not None:
-                if last["value_sha256"] in {n["value_sha256"], *alts.get(id(n), ())}:
-                    continue                                   # 值沒變（含舊版編碼的同值）：不新增版本，也不改既有列
+                # 同值：新編碼直接比；舊版編碼（hash_v 空白）的列才比舊編碼雜湊（第 3 輪覆核 #45 指正 1）
+                same = last["value_sha256"] == n["value_sha256"] or (
+                    not last.get("hash_v") and last["value_sha256"] and last["value_sha256"] in (raw.get("_alt_hashes") or ()))
+                if same:
+                    same_of[k] = True
+                    continue                                   # 值沒變：不新增版本，也不改既有列
+                same_of[k] = False
+                if raw.get("_reuse"):
+                    continue                                   # 沿用前一輪的值不是新觀測：已有任何一版就不追加（指正 3）
                 if not last["value_sha256"] and n["backfill"] == "true":
                     continue                                   # 舊列＋補跑：分不出是否修訂，保留舊列
                 if last["seen_at"] and n["seen_at"] < last["seen_at"]:
@@ -325,11 +361,13 @@ class Store:
             n["rev"] = str(int(last["rev"]) + 1) if last is not None else "0"
             n["first_ok_at"] = first.setdefault(k, n["seen_at"])
             latest[k] = n
+            same_of[k] = True
             added.append(n)
         if effective is not None:
+            # 每個送進來的鍵：處理後的最新一版，以及它是不是送進來的這個值（由這裡判斷，run 對齊 digest 時共用，指正 2）
             for n in new_rows:
                 k = (str(n.get("date")), str(n.get("item")))
-                effective[k] = latest[k]
+                effective[k] = {"row": latest[k], "same": bool(same_of.get(k))}
         # 主檔寫回時聯集主檔、封存（已讀的年份）與新增列：主檔曾落後封存時（封存先寫、主檔沒寫成）一併補齊
         # （第 2 輪覆核 #41 指正 6）
         allrows = sorted({_avail_key(r): r for r in known + added}.values(), key=_avail_key)
