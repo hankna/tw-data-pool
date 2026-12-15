@@ -189,14 +189,42 @@ def _us_series(ctx, sid):
     return rows
 
 
+def _us_deadline(ctx):
+    """美股資料日 X 的等待期限：隔天台灣 15:00（和 _us_asof 的休市判斷同一條線）。"""
+    from ..calendar import TZ
+    return dt.datetime.combine(ctx.d("us_last") + dt.timedelta(days=1), dt.time(15, 0), TZ)
+
+
 def _us_pack(ctx, ids):
-    out, asof = {}, None
+    """同組美股（四個指數或五檔個股）。同一組走同一份交易所日曆，日期不一致只可能是來源延遲（#23 第 2 項，DP-3）：
+    期限前（美股資料日隔天台灣 15:00）只要有代號落後或資料不足，整組 NotYet、等下一個時段；
+    過了期限，日期等於整組最新日的代號照出，落後與資料不足的代號拿掉並列 _missing_ids（resolve 移到項目層的 missing_ids）。
+    每個代號記自己的日期（date）。原本拿第一個代號的日期當整組資料日，其他代號日期不同也照樣標 ok。"""
+    past = ctx.now >= _us_deadline(ctx)
+    got, missing = {}, []
     for sid in ids:
-        rows = _us_series(ctx, sid)
-        L = _us_asof(ctx, rows[-1]["date"])
-        asof = asof or L
-        a, b = rows[-1], rows[-2]
-        out[sid] = {"close": a["Close"], "chg_pct": rnd((a["Close"] / b["Close"] - 1) * 100)}
+        try:
+            got[sid] = _us_series(ctx, sid)
+        except NotYet:
+            if not past:
+                raise
+            missing.append(sid)
+    if not got:
+        raise NotYet("美股整組都沒有資料")
+    latest = max(parse_date(r[-1]["date"]) for r in got.values())
+    asof = _us_asof(ctx, iso(latest))              # 最新日仍早於預期日：期限前 NotYet，期限後視為美國休市
+    lag = [sid for sid, r in got.items() if parse_date(r[-1]["date"]) != latest]
+    if lag and not past:
+        raise NotYet(f"美股同組日期不一致：{'、'.join(lag)} 尚未更新到 {iso(latest)}")
+    out = {}
+    for sid in ids:
+        if sid not in got or sid in lag:
+            continue
+        a, b = got[sid][-1], got[sid][-2]
+        out[sid] = {"close": a["Close"], "chg_pct": rnd((a["Close"] / b["Close"] - 1) * 100), "date": iso(parse_date(a["date"]))}
+    miss = [sid for sid in ids if sid in missing or sid in lag]
+    if miss:
+        out["_missing_ids"] = miss
     return out, asof
 
 

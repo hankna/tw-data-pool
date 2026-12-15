@@ -179,8 +179,12 @@ def resolve(name: str, cfg: dict, ctx: Ctx, policy: str) -> dict:
             if isinstance(v, dict) and "_src" in v:   # 來源函式改走備援網址時，回報實際來源
                 v = dict(v)
                 label = v.pop("_src")
+            miss = None
+            if isinstance(v, dict) and "_missing_ids" in v:   # 同組美股過期限後剔除的代號（DP-3），放在項目層
+                v = dict(v)
+                miss = v.pop("_missing_ids")
             validate.check(name, v, cfg)
-            results.append({"vendor": vendor, "label": label, "v": v, "asof": iso(asof)})
+            results.append({"vendor": vendor, "label": label, "v": v, "asof": iso(asof), "missing_ids": miss})
             if len(results) == 1:
                 # 只有需要雙來源比對的才多取一個來源，其餘第一個成功就停
                 if not cfg.get("xcheck") or cfg["xcheck"].get("with") == "pc_ratio":
@@ -201,6 +205,8 @@ def resolve(name: str, cfg: dict, ctx: Ctx, policy: str) -> dict:
         print(f"[來源備援] {name} 改用 {results[0]['vendor']}：" + "；".join(errors), file=sys.stderr)
     prim = results[0]
     entry = {"asof": prim["asof"], "status": "ok", "src": prim["label"], "v": prim["v"]}
+    if prim.get("missing_ids"):
+        entry["missing_ids"] = prim["missing_ids"]
     if cfg.get("label"):
         entry["label"] = cfg["label"]
     xc = cfg.get("xcheck")
