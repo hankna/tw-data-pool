@@ -199,7 +199,9 @@ def brief(name: str, e: dict) -> str:
     if name == "opt_struct":
         return brief_opt_struct(v)
     if name in ("us_index", "us_stock"):
-        return " ".join(f"{k}={x['close']}({x['chg_pct']:+}%)" for k, x in v.items())
+        miss = e.get("missing_ids") or []
+        return " ".join(f"{k}={x['close']}({x['chg_pct']:+}%)" for k, x in v.items() if isinstance(x, dict)) + \
+            (f" 缺：{'、'.join(miss)}（過期限仍未更新到 {e.get('asof')}）" if miss else "")
     return " ".join(f"{k}={v[k]}" for k in (pick or ()) if k in v)
 
 
