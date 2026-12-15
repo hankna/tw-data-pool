@@ -15,7 +15,7 @@ from .derive import derive
 from .optstruct import series_row as _opt_row
 from .http import Http
 from .sources import Ctx
-from .store import Store
+from .store import Store, value_sha256
 from .util import iso, parse_date
 
 DONE = ("ok", "conflict")
@@ -216,19 +216,28 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
             _fail("tx_final", ex)
     if (e := g("opt_struct")):
         store.upsert("opt_struct", [_opt_row(e["asof"], e["v"])])
-    avail = [{"date": e["asof"], "item": n, "first_ok_at": now_iso, "src": e.get("src", "")}
-             for n, e in items.items() if e.get("status") in DONE and e.get("fresh")]
+    # 逐項可用時間（DP-1）：每個帶 available_at 的完成項目都送一列，值沒變的由 append_availability 略過，
+    # 首次取得與事後修訂才新增版本列。available_at 是 run() 在該項目抓取完成當下記的實際時鐘時間；
+    # 建置前取得、沒有 available_at 的舊項目不送（沒有真實取得時間）。now_iso 不再用於可用時間：
+    # 它是該輪開跑時間，--date 補跑時還是該日 18:00 的視角時間。
+    avail = [{"date": e["asof"], "item": n, "seen_at": e["available_at"], "pub_at": e.get("pub_at") or "",
+              "src": e.get("src", ""), "value_sha256": value_sha256(e.get("v")), "backfill": bool(e.get("backfill"))}
+             for n, e in items.items() if e.get("status") in DONE and e.get("asof") and e.get("available_at")]
     if avail:
         try:
-            store.upsert("availability", avail)
+            store.append_availability(avail)
         except Exception as ex:  # noqa: BLE001
             _fail("availability", ex)
     return errs
 
 
 def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck=False, trigger="manual",
-        scheduled_for=None, catalog=None, date=None) -> dict:
+        scheduled_for=None, catalog=None, date=None, backfill=False, clock=None) -> dict:
+    """backfill：用 --date 補跑（取得的值在 digest 與 availability 標 backfill，證據級別 L1）。
+    clock：實際時鐘（測試注入用；預設台灣時間 now_tw）。可用時間一律取實際時鐘，不用視角時間 now。"""
     t0 = time.time()
+    clock = clock or cal_mod.now_tw
+    wall = lambda: clock().isoformat(timespec="seconds")   # noqa: E731
     cat = catalog or dg.load_catalog()
     policy = cat.get("source_policy", "official_first")
     cal_notes: list = []
@@ -263,6 +272,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
             e = prev if prev else {"status": "pending", "asof": None}
         else:
             e = dg.resolve(name, cfg, ctx, policy)
+            seen = wall()                       # 這個項目抓取完成的當下（可用時間；不用該輪開跑時間）
             if e["status"] not in DONE and done:
                 # 重抓（修訂偵測或強制）失敗時沿用原值，不讓暫時性的連線問題蓋掉已取得的資料
                 notes.append(f"{name} 重抓失敗，沿用原值")
@@ -275,11 +285,21 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                 pass
             elif e["status"] in DONE:
                 e["fresh"] = not done
-                if done and prev.get("v") != e["v"]:
+                changed = not done or prev.get("v") != e["v"]
+                if done and changed:
                     e["rev"] = prev.get("rev", 0) + 1
                     notes.append(f"{name} 修訂（rev {e['rev']}）")
                 elif done:
                     e["rev"] = prev.get("rev", 0)
+                # 可用時間綁在「這一版值」上：首次取得與修訂記本次抓取完成的實際時鐘；值沒變沿用前一版的時間與補跑標記
+                if changed:
+                    e["available_at"] = seen
+                    if backfill:
+                        e["backfill"] = True
+                else:
+                    for k in ("available_at", "backfill"):
+                        if k in prev:
+                            e[k] = prev[k]
         if e["status"] not in DONE and prev and prev.get("status") in DONE and prev.get("asof") != tgt:
             e["prev"] = {k: prev[k] for k in ("asof", "v", "src") if k in prev}
         items[name] = e
@@ -292,7 +312,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
             if (cfg.get("key") and cfg["group"] == "tw_close" and name not in recheck_failed
                     and (e.get("status") not in DONE or e.get("asof") != dg._target(cfg["group"], cal))):
                 recheck_failed.append(name)
-    series_errors = update_series(store, items, ctx.side, now.isoformat(timespec="seconds")) or []
+    series_errors = update_series(store, items, ctx.side, now.isoformat(timespec="seconds"), wall_iso=wall()) or []
     for e in series_errors:
         notes.append(f"序列 {e['series']} 未同步（{e['error']}），最後一筆 {e['last_ok'] or '無'}，請勿採用該序列")
     tc = items.get("taiex", {}).get("v", {}).get("close") if items.get("taiex", {}).get("status") in DONE else None
@@ -394,7 +414,7 @@ def main(argv=None):
     store = Store(a.data_dir)
     http = Http()
     out = run(http, store, now, only=set(a.items.split(",")) if a.items else None, force=a.force, recheck=a.recheck,
-              trigger=a.trigger, scheduled_for=a.scheduled_for)
+              trigger=a.trigger, scheduled_for=a.scheduled_for, backfill=bool(a.date))
     s = {k: sum(1 for e in out["items"].values() if e["status"] == k) for k in ("ok", "conflict", "pending", "missing")}
     print(f"snapshot {out['snapshot_id']} {s} alert={out['health']['alert']}")
     return 0

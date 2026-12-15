@@ -21,7 +21,14 @@ def _p90(xs):
 def health(store: Store, cat: dict) -> dict:
     by = {}
     for r in store.rows("availability"):
-        t = dt.datetime.fromisoformat(r["first_ok_at"])
+        # 公布時間分布只看每個資料日的第一版（rev 0），補跑取得的不算（那是補跑當下的時間，不是公布時間）；
+        # 新列用實際取得時間 seen_at，建置前的舊列只有 first_ok_at（DP-1）
+        if (r.get("rev") or "0") != "0" or r.get("backfill") == "true":
+            continue
+        try:
+            t = dt.datetime.fromisoformat(r.get("seen_at") or r.get("first_ok_at") or "")
+        except ValueError:
+            continue
         by.setdefault(r["item"], []).append(t.hour * 60 + t.minute)
     items, advice = {}, []
     for n, mins in sorted(by.items()):
