@@ -61,6 +61,17 @@ def _with_prior():
     return d
 
 
+def _with_prior_disorder():
+    """prior 的取得時間晚於現行版（時間順序異常）：這是 c03b311 原本就有的當日相容性情境，第 4 輪誤改成正常順序，
+    第 5 輪覆核 #50 指正 3 要求保留；正常順序另由 dialog_with_prior 覆蓋。"""
+    d = _with_prior()
+    p = Path(d) / "latest" / "digest.json"
+    g = json.loads(p.read_text("utf-8"))
+    g["items"]["taiex"]["prior"][0]["available_at"] = "2026-11-21T07:15:30+08:00"       # 晚於現行版（07:15:01）
+    p.write_text(json.dumps(g, ensure_ascii=False), "utf-8")
+    return d
+
+
 # 名稱: (建資料, profile, 報告日, --now, 讀穿用的 http, 其他參數)
 SCENARIOS = {
     "chaodilu_all_pool": (_build, "chaodilu", "2026-11-21", "2026-11-21T07:50:00", lambda: FixtureHttp(), []),
@@ -71,6 +82,7 @@ SCENARIOS = {
     "chaodilu_stale_no_direct": (_build, "chaodilu", "2026-11-22", "2026-11-22T10:00:00", lambda: FixtureHttp(), ["--no-direct"]),
     "panhou_allow_prev_health": (_next_day, "panhou", "2026-11-23", "2026-11-23T18:23:00", lambda: FixtureHttp(off=OFF), []),
     "dialog_with_prior": (_with_prior, "dialog", "2026-11-21", "2026-11-21T19:07:00", lambda: FixtureHttp(), []),
+    "dialog_with_prior_disorder": (_with_prior_disorder, "dialog", "2026-11-21", "2026-11-21T19:07:00", lambda: FixtureHttp(), []),
 }
 
 

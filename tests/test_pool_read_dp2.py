@@ -393,6 +393,29 @@ def test_rerun_bad_rev_in_archive_limited_to_that_year(monkeypatch):
     assert r["taiex_hist"] == []                        # 2026 年封存無效 → 2026 的日期都不留（序列都在 2026）
 
 
+import pytest
+
+
+@pytest.mark.parametrize("bad_line", [
+    "2026-11-10,taiex",                                                       # 截斷列：rev 欄整個沒有
+    "2026-11-10,taiex,,2026-11-10T14:31:00+08:00,,x,h,false,,3,",             # rev 空白
+    "2026-11-10,taiex,-1,2026-11-10T14:31:00+08:00,,x,h,false,,3,",           # rev 負數
+])
+@pytest.mark.parametrize("where", ["availability.csv", "availability_2026.csv"])
+def test_rerun_missing_blank_negative_rev_invalidates_that_file(monkeypatch, where, bad_line):
+    """第 5 輪覆核 #50 指正 2：缺漏、空白、負數的版本號都不能當合法的第 0 版（會蓋掉真正的第 0 版，或讓不完整的紀錄通過）。
+    主檔無效 → 全部不留；某年度封存無效 → 只有那一年的日期不留（這裡序列都在 2026，所以兩種都清空）。"""
+    d = _build()
+    series = [r["date"] for r in Store(d).rows("taiex_daily") if r["date"] < "2026-11-20"]
+    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in series[-3:]])
+    code, r0 = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert [h[0] for h in r0["taiex_hist"]] == series[-3:]                   # 對照：沒有壞列時三天都留
+    f = Path(d) / "series" / where
+    f.write_text(f.read_text("utf-8") + bad_line + "\n", "utf-8")
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert r["taiex_hist"] == []
+
+
 def test_prior_newest_at_view_without_status_returns_none(monkeypatch):
     """指正 3：視角前最近的一版沒記狀態時直接不可得，不回放更舊（當時已被取代）的版本。"""
     d = _build()
