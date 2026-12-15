@@ -10,6 +10,7 @@ import os
 import re
 import stat
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 from .optstruct import SERIES_COLS as _OPT_COLS
 
@@ -45,18 +46,28 @@ KEEP_DAILY, KEEP_RUNLOG, KEEP_AVAIL_DAYS = 5, 300, 60
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
+def _num_text(x) -> str:
+    """數字的精確正規化：整數與同值浮點相同（23456＝23456.0），0 與 -0.0 相同，大整數不經浮點、不會碰撞。"""
+    if isinstance(x, float) and not math.isfinite(x):
+        return str(x)
+    d = Decimal(x) if isinstance(x, int) else Decimal(repr(x))
+    if d == 0:
+        return "0"
+    return format(d.normalize(), "f")
+
+
 def _canon(v):
-    """雜湊前的正規化：數字一律當浮點（23456 與 23456.0 是同一個值），布林、字串、None 原樣，dict 依鍵排序。"""
+    """雜湊前的正規化。數字標成 ["#n", 精確文字]，和字串分開（數字 1 與字串 "1" 雜湊不同）；dict 依鍵排序。
+    digest 判斷修訂用 Python 的 ==（1 == 1.0、0 == -0.0），這裡的規則與它一致（2026-12-15 覆核 #35 指正 5）。"""
     if isinstance(v, bool) or v is None or isinstance(v, str):
         return v
     if isinstance(v, (int, float)):
-        f = float(v)
-        return repr(f) if math.isfinite(f) else str(f)
+        return ["#n", _num_text(v)]
     if isinstance(v, dict):
         return {str(k): _canon(x) for k, x in v.items()}
     if isinstance(v, (list, tuple)):
         return [_canon(x) for x in v]
-    return str(v)
+    return ["#s", str(v)]
 
 
 def value_sha256(v) -> str:
@@ -218,47 +229,54 @@ class Store:
         p.parent.mkdir(parents=True, exist_ok=True)
         _atomic_write(p, _csv_text(cols, out))
 
-    def append_availability(self, new_rows, today: dt.date | None = None) -> list:
+    def append_availability(self, new_rows, today: dt.date | None = None, effective: dict | None = None) -> list:
         """availability 版本列只增不改（#23 第 1 項，DP-1）。
 
-        每筆新列帶 date、item、seen_at、src、value_sha256（可選 pub_at、backfill）。同一個 date+item 最新一版的
-        value_sha256 相同就略過（同值重寫、補跑取得同一個值都不改既有列）；不同或還沒有任何一版才新增，rev＝既有最大值＋1。
-        既有列一律原樣保留（舊列只補新欄位的空值）。主檔留 KEEP_AVAIL_DAYS 天；寫主檔前先把所有列併進
-        series/availability_YYYY.csv（依資料日的年份，以 date+item+rev 為鍵聯集），年度封存不刪。
+        每筆新列帶 date、item、seen_at、src、value_sha256（可選 pub_at、backfill），只送本輪實際取得的值。
+        版本比對看主檔與該年度封存兩邊（取 rev 最大的一版），規則：
+        - 最新一版的 value_sha256 相同：略過（同值重寫、補跑取得同一個值都不改既有列）。
+        - 最新一版是建置前的舊列（沒有雜湊、沒有取得時間）而新列是補跑：略過。補跑沒有前值可比，分不出是修訂還是同值，
+          而舊列已證明更早就取得過（2026-12-15 覆核 #35 指正 1）。
+        - 新列的 seen_at 早於最新一版：略過（過時的觀測不能排到新版後面，指正 2）。
+        - 其餘新增一版，rev＝主檔與封存的最大值＋1（封存先寫、主檔沒寫成也不會重用 rev，指正 4）。
+        主檔留 KEEP_AVAIL_DAYS 天（today 預設系統日期；run 傳實際時鐘的日期）；寫主檔前先把所有列併進
+        series/availability_YYYY.csv，年度封存不刪。effective 給 dict 時，填入每個送進來的鍵處理後的最新一版。
         回傳這次新增的列。"""
         cols = SERIES["availability"]
         cur = [_avail_norm(r) for r in self.rows("availability")]
-        latest: dict = {}
-        for r in cur:
-            k = (r["date"], r["item"])
-            if k not in latest or int(r["rev"]) >= int(latest[k]["rev"]):
-                latest[k] = r
-        # 主檔只留 60 天：鍵已不在主檔（補跑很舊的日子）時，改看該年度封存的最新一版，rev 才不會從 0 重來、撞到封存裡的舊列
         known = list(cur)
-        for y in sorted({str(n.get("date") or "")[:4] for n in new_rows
-                         if (n.get("date"), n.get("item")) not in latest and _ISO.fullmatch(str(n.get("date") or ""))}):
-            for r in (_avail_norm(x) for x in self.rows(f"availability_{y}")):
-                k = (r["date"], r["item"])
-                known.append(r)
-                if k not in latest or int(r["rev"]) >= int(latest[k]["rev"]):
-                    latest[k] = r
+        years = {str(n.get("date") or "")[:4] for n in new_rows if _ISO.fullmatch(str(n.get("date") or ""))}
+        for y in sorted(years):
+            known += [_avail_norm(x) for x in self.rows(f"availability_{y}")]
+        latest: dict = {}
         first: dict = {}
         for r in sorted(known, key=_avail_key):
-            first.setdefault((r["date"], r["item"]), r.get("first_ok_at") or r.get("seen_at") or "")
+            k = (r["date"], r["item"])
+            latest[k] = r                                    # 依 rev 排序，最後一個就是最新一版
+            first.setdefault(k, r.get("first_ok_at") or r.get("seen_at") or "")
         added = []
         for n in new_rows:
             n = {c: ("" if n.get(c) is None else str(n.get(c))) for c in cols}
             if not n["date"] or not n["item"] or not n["seen_at"] or not n["value_sha256"]:
                 raise ValueError(f"availability 新列缺欄位：{n}")
+            n["backfill"] = "true" if n["backfill"] in ("true", "True", "1") else "false"
             k = (n["date"], n["item"])
             last = latest.get(k)
-            if last is not None and last["value_sha256"] == n["value_sha256"]:
-                continue                                   # 值沒變：不新增版本，也不改既有列
+            if last is not None:
+                if last["value_sha256"] == n["value_sha256"]:
+                    continue                                   # 值沒變：不新增版本，也不改既有列
+                if not last["value_sha256"] and n["backfill"] == "true":
+                    continue                                   # 舊列＋補跑：分不出是否修訂，保留舊列
+                if last["seen_at"] and n["seen_at"] < last["seen_at"]:
+                    continue                                   # 過時的觀測
             n["rev"] = str(int(last["rev"]) + 1) if last is not None else "0"
-            n["backfill"] = "true" if n["backfill"] in ("true", "True", "1") else "false"
             n["first_ok_at"] = first.setdefault(k, n["seen_at"])
             latest[k] = n
             added.append(n)
+        if effective is not None:
+            for n in new_rows:
+                k = (str(n.get("date")), str(n.get("item")))
+                effective[k] = latest[k]
         allrows = sorted(cur + added, key=_avail_key)
         self._archive_availability(allrows)
         today = today or dt.date.today()

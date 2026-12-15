@@ -182,3 +182,89 @@ def test_maintain_health_uses_first_version_and_skips_backfill(tmp_path):
     st.append_availability([_row(date="2026-12-06", seen="2026-12-07T05:12:00+08:00", v={"close": 3.0})], today=TODAY)
     h = maintain.health(st, dg.load_catalog())
     assert h["items"]["taiex"]["n"] == 6 and h["items"]["taiex"]["p90_hhmm"] == "14:36"
+
+
+# ---- 2026-12-15 Codex 覆核 #35 的修正 ----
+
+def test_hash_types_and_exact_numbers():
+    """指正 5：數字與字串分開；大整數不經浮點；0 與 -0.0、整數與同值浮點相同。"""
+    assert value_sha256({"a": 1}) != value_sha256({"a": "1.0"}) and value_sha256({"a": 1}) != value_sha256({"a": "1"})
+    assert value_sha256({"a": 2 ** 60}) != value_sha256({"a": 2 ** 60 + 1})
+    assert value_sha256({"a": 0}) == value_sha256({"a": -0.0}) == value_sha256({"a": 0.0})
+    assert value_sha256({"a": 23456}) == value_sha256({"a": 23456.0}) and value_sha256({"a": 100}) == value_sha256({"a": 1e2})
+    assert value_sha256({"a": 1.5}) != value_sha256({"a": 1.25})
+
+
+def test_legacy_row_then_same_value_backfill_not_a_revision(tmp_path):
+    """指正 1：最新一版是舊列（沒有雜湊）而新列是補跑：分不出是否修訂，不新增版本；非補跑的修訂照常新增。"""
+    p = tmp_path / "series" / "availability.csv"
+    p.parent.mkdir(parents=True)
+    p.write_text("date,item,first_ok_at,src\n2026-12-12,taiex,2026-12-12T14:12:00+08:00,TWSE:x\n", "utf-8")
+    st = Store(tmp_path)
+    eff = {}
+    assert st.append_availability([_row(date="2026-12-12", seen="2026-12-15T10:00:00+08:00", backfill=True)],
+                                  today=TODAY, effective=eff) == []
+    assert eff[("2026-12-12", "taiex")]["seen_at"] == "" and eff[("2026-12-12", "taiex")]["first_ok_at"].startswith("2026-12-12T14")
+    assert len(st.rows("availability")) == 1
+
+
+def test_stale_observation_not_appended_after_newer_version(tmp_path):
+    """指正 2：seen_at 早於最新一版的觀測（舊 digest 的值）不得排到新版後面。"""
+    st = Store(tmp_path)
+    st.append_availability([_row(seen="2026-12-14T14:31:00+08:00")], today=TODAY)
+    st.append_availability([_row(seen="2026-12-15T05:12:00+08:00", v={"close": 2.0})], today=TODAY)
+    assert st.append_availability([_row(seen="2026-12-14T15:00:00+08:00", v={"close": 3.0})], today=TODAY) == []
+    assert [r["rev"] for r in st.rows("availability")] == ["0", "1"]
+
+
+def test_archive_written_but_main_lagging_does_not_reuse_rev(tmp_path):
+    """指正 4：年度封存已寫、主檔沒寫成（中斷）時，下一次依兩邊最大 rev 接續，不重用 rev、不遺失封存紀錄。"""
+    st = Store(tmp_path)
+    st.append_availability([_row(seen="2026-12-14T14:31:00+08:00")], today=TODAY)
+    main_before = (tmp_path / "series" / "availability.csv").read_text("utf-8")
+    st.append_availability([_row(seen="2026-12-15T05:12:00+08:00", v={"close": 2.0})], today=TODAY)
+    (tmp_path / "series" / "availability.csv").write_text(main_before, "utf-8")     # 模擬主檔寫入前中斷
+    add = st.append_availability([_row(seen="2026-12-15T06:00:00+08:00", v={"close": 3.0})], today=TODAY)
+    assert [x["rev"] for x in add] == ["2"]
+    arch = _read(tmp_path / "series" / "availability_2026.csv")
+    assert [(r["rev"], r["value_sha256"]) for r in arch] == [("0", value_sha256({"close": 1.0})),
+                                                             ("1", value_sha256({"close": 2.0})),
+                                                             ("2", value_sha256({"close": 3.0}))]
+
+
+def test_digest_aligned_with_availability_when_digest_lost(tmp_path, monkeypatch):
+    """指正 3：digest 留存已清掉，補跑取得同一個值：availability 不新增版本，digest 沿用原本的取得時間、不標補跑。"""
+    import pool.run as pr
+    from pool import digest as dg
+    days = [dt.date(2026, 12, x) for x in (14, 15, 16, 17, 18)]
+    monkeypatch.setattr(pr, "load_days", lambda http, store, today, refresh=False, notes=None: days)
+    monkeypatch.setattr(pr, "Http", lambda: None)
+    cat = dg.load_catalog()
+    monkeypatch.setattr(dg, "load_catalog", lambda: {**cat, "items": {"tpex": cat["items"]["tpex"]}})
+    monkeypatch.setattr(dg, "resolve", lambda name, cfg, ctx, policy: {
+        "status": "ok", "asof": ctx.cal["tw_last"], "src": "TPEx:x", "v": {"close": 300.0, "chg_pct": 0.1}})
+    st = Store(tmp_path)
+    st.append_availability([{"date": "2026-12-16", "item": "tpex", "seen_at": "2026-12-16T14:13:00+08:00", "src": "TPEx:x",
+                             "value_sha256": value_sha256({"close": 300.0, "chg_pct": 0.1})}], today=dt.date(2026, 12, 18))
+    monkeypatch.setattr(cal_mod, "now_tw", lambda: dt.datetime.fromisoformat("2026-12-18T10:00:00+08:00"))
+    pr.main(["--date", "2026-12-16", "--data-dir", str(tmp_path)])
+    d = json.loads((tmp_path / "daily" / "2026-12-16" / "digest.json").read_text("utf-8"))
+    assert d["items"]["tpex"]["available_at"] == "2026-12-16T14:13:00+08:00" and "backfill" not in d["items"]["tpex"]
+    assert len(st.rows("availability")) == 1
+    assert "_obs" not in d["items"]["tpex"]
+
+
+def test_only_values_fetched_this_run_are_submitted(tmp_path, monkeypatch):
+    """指正 2：沿用前一輪的項目不重送 availability（只送本輪首次取得或修訂的值）。"""
+    st = Store(tmp_path)
+    clk = _Clock("2026-11-21T07:20:00+08:00")
+    runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
+    calls = []
+    real = Store.append_availability
+
+    def spy(self, rows, **kw):
+        calls.append(list(rows))
+        return real(self, rows, **kw)
+    monkeypatch.setattr(Store, "append_availability", spy)
+    runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)          # 全部沿用
+    assert calls == []

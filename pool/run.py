@@ -221,12 +221,31 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
     # 首次取得與事後修訂才新增版本列。available_at 是 run() 在該項目抓取完成當下記的實際時鐘時間；
     # 建置前取得、沒有 available_at 的舊項目不送（沒有真實取得時間）。now_iso 不再用於可用時間：
     # 它是該輪開跑時間，--date 補跑時還是該日 18:00 的視角時間。
+    # 只送本輪實際取得（首次或修訂）的值：沿用前一輪的項目不重送，免得舊 digest 的值被當成新觀測（覆核 #35 指正 2）。
+    # 寫入後把 digest 的 available_at／backfill 對齊 availability 實際的最新一版：digest 留存已清掉時，
+    # 補跑取得同一個值不會新增版本，digest 也要沿用原本的取得時間與標記（指正 3）
+    obs = {n: e for n, e in items.items()
+           if e.get("_obs") and e.get("status") in DONE and e.get("asof") and e.get("available_at")}
     avail = [{"date": e["asof"], "item": n, "seen_at": e["available_at"], "pub_at": e.get("pub_at") or "",
               "src": e.get("src", ""), "value_sha256": value_sha256(e.get("v")), "backfill": bool(e.get("backfill"))}
-             for n, e in items.items() if e.get("status") in DONE and e.get("asof") and e.get("available_at")]
+             for n, e in obs.items()]
     if avail:
         try:
-            store.append_availability(avail)
+            eff: dict = {}
+            today = dt.date.fromisoformat(wall_iso[:10]) if wall_iso else None
+            store.append_availability(avail, today=today, effective=eff)
+            for n, e in obs.items():
+                r = eff.get((e["asof"], n))
+                if r is None:
+                    continue
+                if r.get("seen_at"):
+                    e["available_at"] = r["seen_at"]
+                else:
+                    e.pop("available_at", None)        # 舊列沒有真實取得時間：digest 也不給可用時間（回放判為當時不可得）
+                if r.get("backfill") == "true":
+                    e["backfill"] = True
+                else:
+                    e.pop("backfill", None)
         except Exception as ex:  # noqa: BLE001
             _fail("availability", ex)
     return errs
@@ -304,6 +323,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                 # 可用時間綁在「這一版值」上：首次取得與修訂記本次抓取完成的實際時鐘；值沒變沿用前一版的時間與補跑標記
                 if changed:
                     e["available_at"] = seen
+                    e["_obs"] = True               # 本輪實際取得的新值（只有這些送 availability，寫完即移除）
                     if backfill:
                         e["backfill"] = True
                     if done and prev.get("available_at"):
@@ -358,6 +378,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     filled = sum(1 for e in items.values() if e.get("fresh"))
     for e in items.values():
         e.pop("fresh", None)
+        e.pop("_obs", None)
     bad = [n for n, e in items.items() if cat["items"][n].get("key") and e["status"] in ("missing", "conflict")]
     delay = ""
     if scheduled_for:
