@@ -133,7 +133,9 @@ def compute(now: dt.datetime, days: list[dt.date]) -> dict:
     after = [d for d in days if d > s]
     night_trade = after[0] if after else None
     night_session = f"{s.month:02d}/{s.day:02d} 15:00～{(s + dt.timedelta(days=1)).month:02d}/{(s + dt.timedelta(days=1)).day:02d} 05:00"
-    # 美股：X 日收盤在台灣 (X+1) 05:00 之後可得
+    # 美股：X 日收盤在台灣 (X+1) 05:00 之後可得。紐約 16:00 收盤＝台灣 04:00（夏令）或 05:00（冬令），
+    # 05:00 這條線兩季都不早於收盤（夏令只是晚 1 小時認定），池子最早 05:10 的時段才抓美股，結果相同；
+    # 所以不隨夏令時間調整（#23 第 6 項 DP-6，2026-12-15；tests/test_us_rollover_dp6.py 逐日驗證）
     x = (now - dt.timedelta(hours=5)).date() - dt.timedelta(days=1)
     while x.weekday() >= 5 or x in us_holidays(x.year):
         x -= dt.timedelta(days=1)
