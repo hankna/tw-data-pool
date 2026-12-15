@@ -15,7 +15,7 @@ from .derive import derive
 from .optstruct import series_row as _opt_row
 from .http import Http
 from .sources import Ctx
-from .store import Store, legacy_value_sha256s, value_sha256
+from .store import Store, value_sha256
 from .util import iso, parse_date
 
 DONE = ("ok", "conflict")
@@ -219,7 +219,7 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
             _fail("tx_final", ex)
     if (e := g("opt_struct")):
         store.upsert("opt_struct", [_opt_row(e["asof"], e["v"])])
-    # 逐項可用時間（DP-1）：每個帶 available_at 的完成項目都送一列。本輪取得（首次或修訂，_obs）的是新觀測；
+    # 逐項可用時間（DP-1）：每個帶 available_at 的完成項目都送一列。本輪實際抓到的（_obs，含值沒變）是新觀測；
     # 沿用前一輪的標 _reuse，只在 availability 完全沒有這個鍵時補寫（前一輪寫入失敗，第 2 輪覆核 #41 指正 2），
     # 已有任何一版就不追加（同時間戳的舊值也不會排到新版後面，第 3 輪覆核 #45 指正 3）。now_iso 不用於可用時間。
     # 寫入後對齊 digest：append_availability 判斷最新一版就是這個值（same）才沿用那一版的取得時間與補跑標記；
@@ -229,7 +229,7 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
     for n, e in obs.items():
         row = {"date": e["asof"], "item": n, "seen_at": e["available_at"], "pub_at": e.get("pub_at") or "",
                "src": e.get("src", ""), "value_sha256": value_sha256(e.get("v")), "backfill": bool(e.get("backfill")),
-               "_alt_hashes": legacy_value_sha256s(e.get("v")), "_reuse": not e.get("_obs")}
+               "_value": e.get("v"), "_reuse": not e.get("_obs")}
         flds = SERIES_FIELDS.get(n)
         if flds and isinstance(e.get("v"), dict):
             row["series_sha256"] = value_sha256({f: e["v"].get(f) for f in flds})
@@ -321,6 +321,9 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                 pass
             elif e["status"] in DONE:
                 e["fresh"] = not done
+                # 本輪實際抓到的值都是新觀測（值沒變也算）：修訂值第一次寫 availability 失敗時，下一輪重抓到同值仍會補記
+                # （第 4 輪覆核 #48 指正 1）；沿用前一輪的項目才標 _reuse
+                e["_obs"] = True
                 changed = not done or prev.get("v") != e["v"]
                 if done and changed:
                     e["rev"] = prev.get("rev", 0) + 1
@@ -330,7 +333,6 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                 # 可用時間綁在「這一版值」上：首次取得與修訂記本次抓取完成的實際時鐘；值沒變沿用前一版的時間與補跑標記
                 if changed:
                     e["available_at"] = seen
-                    e["_obs"] = True               # 本輪取得的新觀測（寫 availability 用，寫完即移除，不進快照）
                     if backfill:
                         e["backfill"] = True
                     if done and prev.get("available_at"):
