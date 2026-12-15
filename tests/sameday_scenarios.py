@@ -55,7 +55,7 @@ def _with_prior():
     g = json.loads(p.read_text("utf-8"))
     e = g["items"]["taiex"]
     e["prior"] = [{"v": {**e["v"], "close": e["v"]["close"] - 1}, "src": e["src"], "status": "ok",
-                   "available_at": "2026-11-21T07:15:30+08:00", "rev": 0}]
+                   "available_at": "2026-11-21T07:10:00+08:00", "rev": 0}]       # 早於現行版（07:15:01）
     e["rev"] = 1
     p.write_text(json.dumps(g, ensure_ascii=False), "utf-8")
     return d

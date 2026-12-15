@@ -65,16 +65,18 @@ def _ts(s):
 
 def _avail_version(e, now: dt.datetime):
     """歷史重跑：回傳 now 當下資料池讀得到的那一版（dict），讀不到回 None。
-    要求 available_at 不晚於 now、不是補跑取得；最新一版不行就往前找 prior 裡最晚一個合格的版本。"""
+    取由新到舊第一個 available_at 不晚於 now 的版本（最新一版或 prior）；它是補跑取得或沒記狀態就回 None。"""
     if not (isinstance(e, dict) and e.get("status") in DONE):
         return None
     vers = [e] + list(reversed([x for x in (e.get("prior") or []) if isinstance(x, dict)]))
     for i, x in enumerate(vers):
         t = _ts(x.get("available_at"))
-        if t is None or t > now or x.get("backfill"):
+        if t is None or t > now:
             continue
-        if i > 0 and "status" not in x:
-            continue                  # 沒記狀態的舊版（可能是 conflict）無法還原，當不可得（覆核 #47 指正 4）
+        # 由新到舊第一個在視角前取得的版本，就是當時有效的那一版：它是補跑取得、或沒記狀態（可能是 conflict）時
+        # 直接當不可得，不再往更舊的版本找（那些當時已被取代，覆核 #47 指正 4、#49 指正 3）
+        if x.get("backfill") or (i > 0 and "status" not in x):
+            return None
         if i == 0:
             return {k: y for k, y in e.items() if k != "prior"}
         # 修訂前的版本只用那一版自己記的欄位（狀態、對帳結果都可能在修訂後改變，覆核 #36 指正 2）
@@ -94,20 +96,36 @@ def _pit_days(data_dir, item: str, now: dt.datetime, series_rows: dict, fields) 
     主檔讀不到就全部不留；某年度封存讀不到（含不存在），那一年的日期都不留（版本紀錄可能不完整）。"""
     import csv, io
     from pool.store import value_sha256
-    try:
-        rows = list(csv.DictReader(io.StringIO(read_data_file("series/availability.csv", data_dir).decode("utf-8"))))
-    except Exception:  # noqa: BLE001
+    need = {"date", "item", "rev", "seen_at"}
+
+    def load(rel):
+        """讀一個版本紀錄檔並逐列驗證（覆核 #49 指正 2、4）：空檔、缺必要欄、rev 不是整數都算無效，回 None。"""
+        try:
+            rd = csv.DictReader(io.StringIO(read_data_file(rel, data_dir).decode("utf-8")))
+            if not rd.fieldnames or not need <= set(rd.fieldnames):
+                return None
+            out = []
+            for r in rd:
+                r["rev"] = int(r.get("rev") or 0)
+                out.append(r)
+            return out
+        except Exception:  # noqa: BLE001
+            return None
+
+    rows = load("series/availability.csv")
+    if rows is None:
         return set()
     bad_years = set()
     for y in sorted({d[:4] for d in series_rows}):
-        try:
-            rows += list(csv.DictReader(io.StringIO(read_data_file(f"series/availability_{y}.csv", data_dir).decode("utf-8"))))
-        except Exception:  # noqa: BLE001
+        got = load(f"series/availability_{y}.csv")
+        if got is None:
             bad_years.add(y)
+        else:
+            rows += got
     by: dict = {}
     for r in rows:
         if r.get("item") == item and r.get("date"):
-            by.setdefault(r["date"], {})[int(r.get("rev") or 0)] = r
+            by.setdefault(r["date"], {})[r["rev"]] = r
     out = set()
     for d, srow in series_rows.items():
         vers = by.get(d)
@@ -574,7 +592,10 @@ def main(argv=None, http=None) -> int:
         if rerun:
             # 序列存的是現值：只留能證明視角時間當時就是這個值的日子（條件見 _pit_days）。建置前的舊列沒有取得時間（L1），不留
             from pool.run import SERIES_FIELDS
-            ok_days = _pit_days(a.data_dir, "taiex", now, {r["date"]: r for r in series}, SERIES_FIELDS["taiex"])
+            from collections import Counter
+            dup = {d for d, c in Counter(r["date"] for r in series).items() if c > 1}   # 同日多列無法判定哪一列是當時版本（#49 指正 1）
+            ok_days = _pit_days(a.data_dir, "taiex", now, {r["date"]: r for r in series if r["date"] not in dup},
+                                SERIES_FIELDS["taiex"])
             drop = [r["date"] for r in series if r["date"] not in ok_days]
             series = [r for r in series if r["date"] in ok_days]
             if drop:

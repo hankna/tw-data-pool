@@ -348,3 +348,61 @@ def test_negative_age_latest_rejected():
     code, r = _sameday(d, now="2026-11-21T06:15:00")
     assert any("資料年齡" in n for n in r["read"]["notes"])
     assert code == 1 and r["read"]["via_direct"] and not any(e["via"] == "pool" for e in r["items"].values())
+
+
+# ---- 2026-12-15 覆核 #49 的修正 ----
+
+def test_rerun_duplicate_series_dates_excluded(monkeypatch):
+    """指正 1：序列同一天有兩列時無法判定哪一列是當時版本，那一天整個排除。"""
+    d = _build()
+    series = [r["date"] for r in Store(d).rows("taiex_daily") if r["date"] < "2026-11-20"]
+    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in series[-3:]])
+    p = Path(d) / "series" / "taiex_daily.csv"
+    lines = p.read_text("utf-8").splitlines()
+    dup = next(l for l in lines if l.startswith(series[-1]))
+    p.write_text("\n".join(lines[:1] + [dup.replace(dup.split(",")[4], "1.0", 1)] + lines[1:]) + "\n", "utf-8")
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert [h[0] for h in r["taiex_hist"]] == series[-3:-1]
+
+
+@pytest.mark.parametrize("content", ["", "foo,bar\n1,2\n"])
+def test_rerun_invalid_availability_files(monkeypatch, content):
+    """指正 2：主檔空檔或表頭不對 → 全部不留；年度封存空檔或表頭不對 → 那一年不留。"""
+    d = _build()
+    series = [r["date"] for r in Store(d).rows("taiex_daily") if r["date"] < "2026-11-20"]
+    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in series[-3:]])
+    arch = Path(d) / "series" / "availability_2026.csv"
+    keep = arch.read_text("utf-8")
+    arch.write_text(content, "utf-8")
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert r["taiex_hist"] == []
+    arch.write_text(keep, "utf-8")
+    (Path(d) / "series" / "availability.csv").write_text(content, "utf-8")
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert r["taiex_hist"] == []
+
+
+def test_rerun_bad_rev_in_archive_limited_to_that_year(monkeypatch):
+    """指正 4：年度封存有非數字 rev → 只排除那一年，不中斷整個判斷（主檔的日期照常可用）。"""
+    d = _build()
+    series = [r["date"] for r in Store(d).rows("taiex_daily") if r["date"] < "2026-11-20"]
+    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in series[-3:]])
+    arch = Path(d) / "series" / "availability_2026.csv"
+    arch.write_text(arch.read_text("utf-8") + "2026-01-02,taiex,abc,2026-01-02T14:31:00+08:00,,x,h,false,,3,\n", "utf-8")
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert r["taiex_hist"] == []                        # 2026 年封存無效 → 2026 的日期都不留（序列都在 2026）
+
+
+def test_prior_newest_at_view_without_status_returns_none(monkeypatch):
+    """指正 3：視角前最近的一版沒記狀態時直接不可得，不回放更舊（當時已被取代）的版本。"""
+    d = _build()
+
+    def edit(g):
+        e = g["items"]["taiex"]
+        base = {k: e[k] for k in ("v", "src") if k in e}
+        e.update(rev=2, v={**e["v"], "close": e["v"]["close"] + 9}, available_at="2026-11-21T09:00:00+08:00",
+                 prior=[{**base, "status": "ok", "available_at": "2026-11-21T07:00:00+08:00", "rev": 0},
+                        {**base, "available_at": "2026-11-21T07:30:00+08:00", "rev": 1}])
+    _edit_daily(d, "2026-11-20", edit)
+    code, r = _rerun(d, monkeypatch)                    # 視角 07:50：當時有效的是 rev 1（沒記狀態）
+    assert r["items"]["taiex"]["status"] == "not_available_then"

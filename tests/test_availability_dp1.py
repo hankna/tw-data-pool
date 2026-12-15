@@ -369,3 +369,44 @@ def test_main_file_repaired_from_archive(tmp_path):
     (tmp_path / "series" / "availability.csv").write_text(main_before, "utf-8")
     st.append_availability([_row(seen="2026-12-15T06:00:00+08:00", v={"close": 2.0})], today=TODAY)   # 同值重試
     assert [r["rev"] for r in st.rows("availability")] == ["0", "1"]
+
+
+# ---- 2026-12-15 第 4 輪覆核 #48 的修正 ----
+
+def test_revision_write_failure_recovered_on_same_value_refetch(tmp_path, monkeypatch):
+    """指正 1：availability 已有 A；首次取得修訂值 B 時寫入失敗（digest 已存 B），下一輪重抓到同值 B 仍要補記。"""
+    from pool import digest as dg
+    st = Store(tmp_path)
+    clk = _Clock("2026-11-21T07:20:00+08:00")
+    runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
+    real = dg.resolve
+
+    def revised(name, cfg, ctx, policy):
+        e = real(name, cfg, ctx, policy)
+        if name == "taiex" and e["status"] == "ok":
+            e = {**e, "v": {**e["v"], "close": e["v"]["close"] + 3}}
+        return e
+    monkeypatch.setattr(dg, "resolve", revised)
+    real_append = Store.append_availability
+    monkeypatch.setattr(Store, "append_availability", lambda self, rows, **kw: (_ for _ in ()).throw(OSError("寫入失敗")))
+    out = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk, force=True, only={"taiex"})
+    b_at = out["items"]["taiex"]["available_at"]
+    assert [r["rev"] for r in st.rows("availability") if r["item"] == "taiex"] == ["0"]
+    monkeypatch.setattr(Store, "append_availability", real_append)
+    runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk, force=True, only={"taiex"})   # 重抓到同值 B
+    vers = [r for r in st.rows("availability") if r["item"] == "taiex"]
+    assert [(r["rev"], r["seen_at"]) for r in vers][-1] == ("1", b_at)
+
+
+def test_legacy_variants_mixed_types_and_huge_ints(tmp_path):
+    """指正 2：舊值 [float(2**60), 2**60]、新值 [2**60, float(2**60)] 逐欄同值，要認得；指正 3：超出浮點範圍的整數不中斷。"""
+    from pool.store import _canon_v2, _sha, legacy_value_sha256s
+    old = {"x": [float(2 ** 60), 2 ** 60]}
+    _write_pre_v3(tmp_path, [("2026-12-11", "taiex", "2026-12-11T14:31:00+08:00", _sha(_canon_v2(old)))])
+    st = Store(tmp_path)
+    new = {"x": [2 ** 60, float(2 ** 60)]}
+    row = {**_obs("2026-12-11", new), "_alt_hashes": None, "_value": new}
+    eff = {}
+    assert st.append_availability([row], today=TODAY, effective=eff) == [] and eff[("2026-12-11", "taiex")]["same"] is True
+    huge = {"x": 10 ** 400, "y": 2.0}
+    assert legacy_value_sha256s(huge) and value_sha256(huge)

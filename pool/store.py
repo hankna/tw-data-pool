@@ -117,29 +117,75 @@ def _sha(obj) -> str:
 HASH_V = "3"
 
 
+_VARIANT_CAP = 12      # 整數值數字超過這麼多個就不逐一組合（2**12 種），改用全轉整數／全轉浮點兩種
+
+
+def _swappable(x) -> bool:
+    """可在整數與浮點之間精確互換的數字（舊版編碼對兩者的表示不同）。"""
+    if isinstance(x, bool):
+        return False
+    if isinstance(x, int):
+        try:
+            return int(float(x)) == x
+        except OverflowError:              # 超出浮點範圍的大整數不能轉（第 4 輪覆核 #48 指正 3）
+            return False
+    return isinstance(x, float) and math.isfinite(x) and x.is_integer()
+
+
+def _flip(x):
+    return float(x) if isinstance(x, int) else int(x)
+
+
 def _num_variants(v):
-    """整數與整數值浮點互換的兩個變體（舊版編碼對 float(2**60) 與 2**60 的表示不同，第 3 輪覆核 #45 指正 4）。"""
-    def conv(x, to_float):
-        if isinstance(x, bool) or x is None or isinstance(x, str):
-            return x
-        if isinstance(x, int) and to_float:
-            f = float(x)
-            return f if int(f) == x else x
-        if isinstance(x, float) and not to_float and math.isfinite(x) and x.is_integer():
-            return int(x)
+    """把可互換的數字逐一在整數與浮點之間組合出所有變體（第 4 輪覆核 #48 指正 2：混合型別的陣列也要還原得到）。
+    超過 _VARIANT_CAP 個就只給原值、全轉浮點、全轉整數三種。"""
+    paths = []
+
+    def walk(x, path):
         if isinstance(x, dict):
-            return {k: conv(y, to_float) for k, y in x.items()}
+            for k, y in x.items():
+                walk(y, path + (k,))
+        elif isinstance(x, (list, tuple)):
+            for i, y in enumerate(x):
+                walk(y, path + (i,))
+        elif _swappable(x):
+            paths.append(path)
+    walk(v, ())
+
+    def rebuild(x, path, flips):
+        if isinstance(x, dict):
+            return {k: rebuild(y, path + (k,), flips) for k, y in x.items()}
         if isinstance(x, (list, tuple)):
-            return [conv(y, to_float) for y in x]
+            return [rebuild(y, path + (i,), flips) for i, y in enumerate(x)]
+        return _flip(x) if path in flips else x
+
+    if len(paths) <= _VARIANT_CAP:
+        out = []
+        for m in range(1 << len(paths)):
+            out.append(rebuild(v, (), {pp for i, pp in enumerate(paths) if m >> i & 1}))
+        return out
+
+    def every(x, to_float):
+        if isinstance(x, dict):
+            return {k: every(y, to_float) for k, y in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [every(y, to_float) for y in x]
+        if _swappable(x) and isinstance(x, int) == to_float:
+            return _flip(x)
         return x
-    return [v, conv(v, True), conv(v, False)]
+    return [v, every(v, True), every(v, False)]
 
 
 def legacy_value_sha256s(v) -> list:
-    """同一個值在舊版編碼（v1、v2，含整數／浮點互換的變體）下的雜湊。只拿來比對 hash_v 空白、確定是舊版編碼的列。"""
+    """同一個值在舊版編碼（v1、v2，含整數／浮點互換的各種組合）下的雜湊。只拿來比對 hash_v 空白、確定是舊版編碼的列
+    （append_availability 只在最新一版是這種列時才算，平常不算）。"""
     out = []
+    try:
+        variants = _num_variants(v)
+    except Exception:  # noqa: BLE001
+        variants = [v]
     for f in (_canon_v1, _canon_v2):
-        for x in _num_variants(v):
+        for x in variants:
             try:
                 h = _sha(f(x))
             except Exception:  # noqa: BLE001
@@ -311,7 +357,7 @@ class Store:
         """availability 版本列只增不改（#23 第 1 項，DP-1）。
 
         每筆新列帶 date、item、seen_at、src、value_sha256（可選 pub_at、backfill、series_sha256；不寫進檔案的
-        _alt_hashes＝舊版編碼雜湊、_reuse＝沿用前一輪的值）。
+        _value＝原值（最新一版是舊編碼的列時用來算舊編碼雜湊；也可直接給 _alt_hashes）、_reuse＝沿用前一輪的值）。
         版本比對看主檔與該年度封存兩邊（取 rev 最大的一版），規則：
         - 最新一版的 value_sha256 相同：略過（同值重寫、補跑取得同一個值都不改既有列）。
         - 最新一版是建置前的舊列（沒有雜湊、沒有取得時間）而新列是補跑：略過。補跑沒有前值可比，分不出是修訂還是同值，
@@ -346,8 +392,12 @@ class Store:
             last = latest.get(k)
             if last is not None:
                 # 同值：新編碼直接比；舊版編碼（hash_v 空白）的列才比舊編碼雜湊（第 3 輪覆核 #45 指正 1）
-                same = last["value_sha256"] == n["value_sha256"] or (
-                    not last.get("hash_v") and last["value_sha256"] and last["value_sha256"] in (raw.get("_alt_hashes") or ()))
+                same = last["value_sha256"] == n["value_sha256"]
+                if not same and not last.get("hash_v") and last["value_sha256"]:
+                    alts = raw.get("_alt_hashes")
+                    if alts is None and "_value" in raw:
+                        alts = legacy_value_sha256s(raw["_value"])       # 只有最新一版是舊編碼的列才算
+                    same = last["value_sha256"] in (alts or ())
                 if same:
                     same_of[k] = True
                     continue                                   # 值沒變：不新增版本，也不改既有列
