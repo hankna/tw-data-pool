@@ -140,7 +140,17 @@ def test_pool_read_no_session_used_even_if_digest_stale(env, monkeypatch):
     assert e["status"] == "no_session" and e["asof"] == "2026-12-21"
     r, calls = _read(root, monkeypatch, ["tx_night"], "2026-12-21", "2026-12-21T04:00:00")
     assert any("過期" in n for n in r["read"]["notes"])
+    assert any("取自過期的資料池快照" in n for n in r["read"]["notes"])        # 覆核 #43 指正 1：標明尚未重新確認
     assert r["items"]["tx_night"]["status"] == "no_session" and calls == [] and r["read"]["missing"] == []
+
+
+def test_pool_read_no_session_future_snapshot_not_used(env, monkeypatch):
+    """覆核 #43 指正 2：讀取時間早於快照產生時間（資料年齡為負）時不採用 no_session，也不列進 read.no_session。"""
+    src, go, root = env
+    go("2026-12-16T09:30:00")
+    r, calls = _read(root, monkeypatch, ["tx_night"], "2026-12-16", "2026-12-16T09:00:00")
+    assert any("資料年齡" in n for n in r["read"]["notes"])
+    assert "no_session" not in r["read"] and r["items"]["tx_night"]["status"] != "no_session"
 
 
 def test_pool_read_no_session_only_for_night_group(env, monkeypatch):
@@ -153,6 +163,11 @@ def test_pool_read_no_session_only_for_night_group(env, monkeypatch):
     p.write_text(json.dumps(g), "utf-8")
     r, _ = _read(root, monkeypatch, ["vix"], "2026-12-16", "2026-12-16T09:40:00", ["--no-direct"])
     assert "vix" in r["read"]["missing"] and "no_session" not in r["read"]
+    # 覆核 #43 指正 3：啟用讀穿時，錯置的 no_session 會照常讀穿（實際呼叫 vix 的來源）
+    hit = []
+    monkeypatch.setattr(taifex, "_vix_file", lambda ctx, ym: hit.append(ym) or [])
+    r, _ = _read(root, monkeypatch, ["vix"], "2026-12-16", "2026-12-16T15:40:00")
+    assert hit and r["items"]["vix"]["via"] != "pool" and "no_session" not in r["read"]
 
 
 @pytest.mark.parametrize("bad_first", [True, False])

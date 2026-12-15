@@ -185,8 +185,9 @@ def vix(ctx):
                 close[str(r["date"])[:10]] = v
     if iso(D) not in close:
         raise NotYet(f"FinMind 台指 VIX 尚無 {iso(D)} 13:45 收盤")
-    prev = [d for d in close if d < iso(D)]
-    chg = rnd(close[iso(D)] - close[max(prev)]) if prev else None
+    # 漲跌只對交易日曆上的前一個交易日；那天沒有 13:45 收盤就留空，不拿更早的日子充數（2026-12-15 覆核 #44 指正 1）
+    P = ctx.d("tw_prev") if ctx.cal.get("tw_prev") else max((d for d in ctx.days if d < D), default=None)
+    chg = rnd(close[iso(D)] - close[iso(P)]) if P is not None and iso(P) in close else None
     return {"close": close[iso(D)], "close_1min_avg": None, "chg": chg}, D
 
 

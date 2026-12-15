@@ -30,8 +30,13 @@ class FmHttp:
         return out
 
 
+DAYS = [dt.date(2026, 12, x) for x in (4, 7, 8, 9, 10, 11, 14, 15)]
+
+
 def _ctx(http, d="2026-12-14", now="2026-12-14T14:40:00"):
-    return Ctx(http=http, cal={"tw_last": d}, now=dt.datetime.fromisoformat(now).replace(tzinfo=TZ))
+    prev = max(x for x in DAYS if x < dt.date.fromisoformat(d))
+    return Ctx(http=http, cal={"tw_last": d, "tw_prev": prev.isoformat()},
+               now=dt.datetime.fromisoformat(now).replace(tzinfo=TZ), days=DAYS)
 
 
 def test_close_is_1345_tick_and_chg_vs_prev_day():
@@ -62,3 +67,27 @@ def test_registered_as_backup_after_official(monkeypatch):
     h2 = FmHttp()
     e2 = dg.resolve("vix", cfg, _ctx(h2), "official_first")
     assert e2["src"].startswith("TAIFEX") and e2["v"]["close_1min_avg"] == 40.10 and h2.calls == []
+
+
+def test_chg_none_when_prev_trading_day_missing():
+    """覆核 #44 指正 1：前一交易日（12/11）沒有 13:45 收盤時漲跌留空，不拿 12/10 充數。"""
+    h = FmHttp()
+    real = h.finmind
+    h.finmind = lambda *a: [r for r in real(*a) if r["date"] != "2026-12-11"]
+    v, _ = finmind.vix(_ctx(h))
+    assert v["close"] == 40.10 and v["chg"] is None
+
+
+def test_backup_value_written_to_series_and_read(tmp_path):
+    """覆核 #44 指正 2：備援結果（close_1min_avg 為 null）寫進 vix_daily 是空欄、不是 0；close 保留；
+    一年百分位讀序列不出錯。"""
+    from pool import history
+    from pool.run import update_series
+    from pool.store import Store
+    st = Store(tmp_path)
+    v, _ = finmind.vix(_ctx(FmHttp()))
+    errs = update_series(st, {"vix": {"status": "ok", "asof": "2026-12-14", "src": "FinMind:TaiwanOptionVix", "v": v}}, {}, "x")
+    assert errs == []
+    row = st.rows("vix_daily")[-1]
+    assert row == {"date": "2026-12-14", "close": "40.1", "close_1min_avg": ""}
+    history.vix_rank(st.rows("vix_daily"), "2026-12-14", None)
