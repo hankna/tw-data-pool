@@ -146,6 +146,8 @@ def tx_day(ctx):
 def tx_night(ctx):
     N = parse_date(ctx.cal["_night_trade"])
     r = _tx(ctx, N, "after_market")
+    if parse_date(r["date"]) != N:            # 歸屬日以來源列的交易日期為準（DP-4）
+        raise NotYet(f"FinMind 盤後列的交易日期 {r['date']} 不是歸屬日 {iso(N)}")
     return {"trading_date": iso(N), "session": ctx.cal["_night_session"], "contract": r["contract_date"],
             "open": r["open"], "high": r["max"], "low": r["min"], "close": r["close"], "chg": r["spread"],
             "chg_pct": r["spread_per"], "volume": r["volume"]}, N

@@ -67,7 +67,8 @@ def incomplete(data_dir: Path, now: dt.datetime) -> list[str]:
         if name.startswith("_") or cfg.get("no_fallback") or tw_now <= cal_mod.due_at(cfg["group"], cfg["due"], cal):
             continue          # no_fallback：只有固定時窗能取的項目（tx_night_live），晚到的備援補不了，不算缺口
         e = items.get(name) or {}
-        if e.get("status") not in ("ok", "conflict") or e.get("asof") != dg._target(cfg["group"], cal):
+        # no_session（夜盤歸屬日沒有開盤，DP-4）是定案狀態，不算缺口；時鐘排程每一輪仍會重抓
+        if e.get("status") not in ("ok", "conflict", "no_session") or e.get("asof") != dg._target(cfg["group"], cal):
             out.append(name)
     return out
 

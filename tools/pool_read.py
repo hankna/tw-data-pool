@@ -383,7 +383,7 @@ def main(argv=None, http=None) -> int:
     # 缺了另列 optional_missing，不算進缺項與結束碼，報告端不必另外補抓（2026-12-08 判決層第 2 版）
     optional = set(prof.get("optional", []))
     opt_direct, opt_missing = [], []
-    na_then = []
+    na_then, no_session = [], []
     for name in prof["need"]:
         cfg = cat["items"][name]
         tgt = dg._target(cfg["group"], cal)
@@ -412,6 +412,11 @@ def main(argv=None, http=None) -> int:
             out_items[name] = {"status": NA_THEN, "asof": None, "via": "none", "notes": [why]}
             na_then.append(name)
             (opt_missing if name in optional else missing).append(name)
+            continue
+        if (not stale) and e and e.get("status") == "no_session" and e.get("asof") == tgt:
+            # 夜盤歸屬日沒有開盤（資料池過期限後定案，DP-4）：照實交出，不讀穿、不算缺項，也不沿用別天的值
+            out_items[name] = {**e, "via": "pool"}
+            no_session.append(name)
             continue
         ok = (not stale) and e and e.get("status") in DONE and e.get("asof") == tgt
         if ok:
@@ -578,6 +583,7 @@ def main(argv=None, http=None) -> int:
                  "optional_direct": opt_direct, "optional_missing": opt_missing,
                  "optional_failed_in_window": opt_in_window, "optional_window_unknown": opt_unknown,
                  "optional_reasons": opt_reason, "notes": notes,
+                 **({"no_session": no_session} if no_session else {}),
                  **({"rerun": True, "not_available_then": na_then} if rerun else {})},
     }
     Path(a.out).write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", "utf-8")
@@ -602,6 +608,8 @@ def main(argv=None, http=None) -> int:
         print("缺：" + "、".join(missing))
     if na_then:
         print("歷史重跑當時不可得（不讀穿）：" + "、".join(na_then))
+    if no_session:
+        print("夜盤未開盤（no_session，不沿用舊值）：" + "、".join(no_session))
     if opt_in_window:
         print("選用項目在取價時窗內取得失敗（報告會自動標缺項，不得手動補價）：" +
               "、".join(f"{n}（{opt_reason[n][:80]}）" for n in opt_in_window))

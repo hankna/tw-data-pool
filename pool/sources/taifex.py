@@ -282,9 +282,14 @@ def tx_day(ctx):
 
 
 def tx_night(ctx):
+    """夜盤歸屬日以來源列的交易日期為準（#23 第 6 項，DP-4）：只取交易日期欄等於 N 的盤後列，trading_date 照抄該列；
+    N 沒有盤後列就 NotYet（期限前 pending，期限後由 run 標 no_session，不沿用別天的列）。"""
     N = parse_date(ctx.cal["_night_trade"])
     r = _near_row(_csv(ctx, "futDataDown", "TX", N), N, "盤後", ctx.days)
-    return {"trading_date": iso(N), "session": ctx.cal["_night_session"], "contract": r[2].strip(),
+    td = parse_date(r[0].strip().replace("/", "-"))
+    if td != N:
+        raise NotYet(f"期交所盤後列的交易日期 {iso(td)} 不是歸屬日 {iso(N)}")
+    return {"trading_date": iso(td), "session": ctx.cal["_night_session"], "contract": r[2].strip(),
             "open": num(r[3]), "high": num(r[4]), "low": num(r[5]), "close": num(r[6]), "chg": num(r[7]),
             "chg_pct": num(r[8]), "volume": _i(r[9])}, N
 

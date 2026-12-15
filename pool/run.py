@@ -281,7 +281,16 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                     recheck_failed.append(name)
                 e = prev
             elif e["status"] == "pending" and now > due + dt.timedelta(hours=cfg.get("timeout_h", TIMEOUT_H)):
-                e = {**e, "status": "missing", "notes": e.get("notes", []) + [f"逾預計時間 {cfg.get('timeout_h', TIMEOUT_H)} 小時仍未公布"]}
+                h = cfg.get("timeout_h", TIMEOUT_H)
+                if cfg["group"] == "tw_night":
+                    # 夜盤歸屬日 N 過了期限，各來源都還沒有 N 的盤後列（pending＝全部來源 NotYet，沒有連線或格式錯誤）：
+                    # 颱風等臨時停止交易、或日曆列為交易日但實際休市，夜盤沒有開。標 no_session，不沿用舊值
+                    # （#23 第 6 項，DP-4）。之後每一輪仍會重抓，來源晚到就改回 ok
+                    e = {"status": "no_session", "asof": tgt,
+                         "notes": [f"{tgt} 沒有夜盤盤後列（逾預計時間 {h} 小時），視為未開盤，不沿用舊值"]}
+                    notes.append(f"{name}：{tgt} 沒有夜盤（no_session）")
+                else:
+                    e = {**e, "status": "missing", "notes": e.get("notes", []) + [f"逾預計時間 {h} 小時仍未公布"]}
             if e is prev:
                 pass
             elif e["status"] in DONE:
@@ -306,7 +315,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                     for k in ("available_at", "backfill", "prior"):
                         if k in prev:
                             e[k] = prev[k]
-        if e["status"] not in DONE and prev and prev.get("status") in DONE and prev.get("asof") != tgt:
+        if e["status"] not in DONE + ("no_session",) and prev and prev.get("status") in DONE and prev.get("asof") != tgt:
             e["prev"] = {k: prev[k] for k in ("asof", "v", "src") if k in prev}
         items[name] = e
         ctx.items[name] = e
