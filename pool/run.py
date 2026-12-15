@@ -19,6 +19,8 @@ from .store import Store, legacy_value_sha256s, value_sha256
 from .util import iso, parse_date
 
 DONE = ("ok", "conflict")
+# 寫進序列的欄位（availability 記 series_sha256，歷史重跑據此核對序列現值是不是當時那一版）
+SERIES_FIELDS = {"taiex": ("open", "high", "low", "close", "turnover_bn")}
 TIMEOUT_H = 4   # 過預計公布時間 4 小時仍未公布，由 pending 改標 missing（會觸發警示）
 CLOCK_LATE_MIN = 30   # 時鐘觸發的執行晚於時段這麼多分鐘，health 標警示
 PRIOR_KEEP = 5        # digest 項目保留同一資料日的前幾版值（修訂前），供歷史重跑取當時那一版
@@ -217,32 +219,35 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
             _fail("tx_final", ex)
     if (e := g("opt_struct")):
         store.upsert("opt_struct", [_opt_row(e["asof"], e["v"])])
-    # 逐項可用時間（DP-1）：每個帶 available_at 的完成項目都送一列（本輪取得的與沿用前一輪的都送），由 append_availability
-    # 判斷：同值略過、過時觀測（seen_at 早於最新一版）略過、舊列＋補跑略過，其餘新增版本。沿用的項目也送，前一輪
-    # availability 寫入失敗時下一輪才會補上（2026-12-15 第 2 輪覆核 #41 指正 2）；沿用項目的 seen_at 是它自己的
-    # 取得時間，比最新一版舊就被擋下，不會把舊值排到新版後面（第 1 輪指正 2）。now_iso 不用於可用時間。
-    # 寫入後對齊 digest：availability 的最新一版和這個值相同（雜湊相同）時，digest 沿用那一版的取得時間與補跑標記
-    # （digest 留存清掉後補跑同值，第 1 輪指正 3）；最新一版是舊列（沒有雜湊）時 digest 不給可用時間；
-    # 最新一版是別的值（這個觀測被當成過時擋下）時，digest 保留這個值自己的時間，不拿別的值的時間配它（第 2 輪指正 1）
+    # 逐項可用時間（DP-1）：每個帶 available_at 的完成項目都送一列。本輪取得（首次或修訂，_obs）的是新觀測；
+    # 沿用前一輪的標 _reuse，只在 availability 完全沒有這個鍵時補寫（前一輪寫入失敗，第 2 輪覆核 #41 指正 2），
+    # 已有任何一版就不追加（同時間戳的舊值也不會排到新版後面，第 3 輪覆核 #45 指正 3）。now_iso 不用於可用時間。
+    # 寫入後對齊 digest：append_availability 判斷最新一版就是這個值（same）才沿用那一版的取得時間與補跑標記；
+    # 最新一版是舊列（沒有雜湊）時 digest 不給可用時間；是別的值時保留這個值自己的時間（第 3 輪指正 2）
     obs = {n: e for n, e in items.items() if e.get("status") in DONE and e.get("asof") and e.get("available_at")}
-    hashes = {n: value_sha256(e.get("v")) for n, e in obs.items()}
-    avail = [{"date": e["asof"], "item": n, "seen_at": e["available_at"], "pub_at": e.get("pub_at") or "",
-              "src": e.get("src", ""), "value_sha256": hashes[n], "backfill": bool(e.get("backfill")),
-              "_alt_hashes": legacy_value_sha256s(e.get("v"))}
-             for n, e in obs.items()]
+    avail = []
+    for n, e in obs.items():
+        row = {"date": e["asof"], "item": n, "seen_at": e["available_at"], "pub_at": e.get("pub_at") or "",
+               "src": e.get("src", ""), "value_sha256": value_sha256(e.get("v")), "backfill": bool(e.get("backfill")),
+               "_alt_hashes": legacy_value_sha256s(e.get("v")), "_reuse": not e.get("_obs")}
+        flds = SERIES_FIELDS.get(n)
+        if flds and isinstance(e.get("v"), dict):
+            row["series_sha256"] = value_sha256({f: e["v"].get(f) for f in flds})
+        avail.append(row)
     if avail:
         try:
             eff: dict = {}
             today = dt.date.fromisoformat(wall_iso[:10]) if wall_iso else None
             store.append_availability(avail, today=today, effective=eff)
             for n, e in obs.items():
-                r = eff.get((e["asof"], n))
-                if r is None:
+                x = eff.get((e["asof"], n))
+                if x is None:
                     continue
+                r = x["row"]
                 if not r.get("value_sha256"):
                     e.pop("available_at", None)        # 舊列沒有真實取得時間：digest 也不給可用時間（回放判為當時不可得）
                     e.pop("backfill", None)
-                elif r["value_sha256"] in {hashes[n], *legacy_value_sha256s(e.get("v"))}:
+                elif x["same"]:
                     e["available_at"] = r["seen_at"]
                     if r.get("backfill") == "true":
                         e["backfill"] = True
@@ -325,6 +330,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                 # 可用時間綁在「這一版值」上：首次取得與修訂記本次抓取完成的實際時鐘；值沒變沿用前一版的時間與補跑標記
                 if changed:
                     e["available_at"] = seen
+                    e["_obs"] = True               # 本輪取得的新觀測（寫 availability 用，寫完即移除，不進快照）
                     if backfill:
                         e["backfill"] = True
                     if done and prev.get("available_at"):
@@ -380,6 +386,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     filled = sum(1 for e in items.values() if e.get("fresh"))
     for e in items.values():
         e.pop("fresh", None)
+        e.pop("_obs", None)
     bad = [n for n, e in items.items() if cat["items"][n].get("key") and e["status"] in ("missing", "conflict")]
     delay = ""
     if scheduled_for:
