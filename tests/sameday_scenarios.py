@@ -1,7 +1,7 @@
 """當日執行（報告日＝今天、--now 視角）的固定情境，用來鎖住 pool_read 當日行為（覆核 #36 指正 5）。
 
 tests/golden/pool_read_sameday/*.json 是 DP-2 之前的讀取程式（c03b311 的 tools/pool_read.py）在這些情境的輸出；
-test_pool_read_sameday_golden.py 用現行程式重跑，除了修訂前版本 prior（只供歷史重跑、現行程式不輸出）之外必須完全相同。"""
+test_pool_read_sameday_golden.py 用現行程式重跑，輸出必須完全相同，而且不得帶出修訂前版本 prior。"""
 import datetime as dt
 import json
 import tempfile
@@ -48,6 +48,19 @@ def _pending():
     return d
 
 
+def _with_prior():
+    """latest 的 taiex 帶修訂前版本 prior（模擬當天修訂過）：現行讀取程式不得輸出 prior，其餘照舊。"""
+    d = _build()
+    p = Path(d) / "latest" / "digest.json"
+    g = json.loads(p.read_text("utf-8"))
+    e = g["items"]["taiex"]
+    e["prior"] = [{"v": {**e["v"], "close": e["v"]["close"] - 1}, "src": e["src"], "status": "ok",
+                   "available_at": "2026-11-21T07:15:30+08:00", "rev": 0}]
+    e["rev"] = 1
+    p.write_text(json.dumps(g, ensure_ascii=False), "utf-8")
+    return d
+
+
 # 名稱: (建資料, profile, 報告日, --now, 讀穿用的 http, 其他參數)
 SCENARIOS = {
     "chaodilu_all_pool": (_build, "chaodilu", "2026-11-21", "2026-11-21T07:50:00", lambda: FixtureHttp(), []),
@@ -57,16 +70,20 @@ SCENARIOS = {
     "chaodilu_stale": (_build, "chaodilu", "2026-11-22", "2026-11-22T10:00:00", lambda: FixtureHttp(), []),
     "chaodilu_stale_no_direct": (_build, "chaodilu", "2026-11-22", "2026-11-22T10:00:00", lambda: FixtureHttp(), ["--no-direct"]),
     "panhou_allow_prev_health": (_next_day, "panhou", "2026-11-23", "2026-11-23T18:23:00", lambda: FixtureHttp(off=OFF), []),
+    "dialog_with_prior": (_with_prior, "dialog", "2026-11-21", "2026-11-21T19:07:00", lambda: FixtureHttp(), []),
 }
 
 
-def run_one(pool_read, name):
+def run_one(pool_read, name, strip_prior=False):
+    """strip_prior：只在用 DP-2 之前的讀取程式產生標準答案時使用（舊程式會原樣帶出 prior）；
+    驗證現行程式時不移除，改由呼叫端斷言輸出裡沒有 prior（覆核 #47 指正 5）。"""
     build, profile, date, now, http, extra = SCENARIOS[name]
     d = build()
     f = tempfile.mktemp()
     code = pool_read.main(["--profile", profile, "--date", date, "--out", f, "--data-dir", d, "--now", now] + extra,
                           http=http())
     out = json.loads(Path(f).read_text("utf-8"))
-    for e in out.get("items", {}).values():
-        e.pop("prior", None)
+    if strip_prior:
+        for e in out.get("items", {}).values():
+            e.pop("prior", None)
     return {"exit": code, "out": out}

@@ -139,10 +139,20 @@ def test_missing_daily_snapshot_is_not_total_failure(monkeypatch):
     assert all(e["status"] == "not_available_then" for e in r["items"].values())
 
 
-def _avail_rows(d, rows):
+def _series_hash(d, day, bump=0.0):
+    """taiex_daily 這一天的序列欄位雜湊（和 pool.run 寫 series_sha256 同一個算法）；bump 用來造出對不上的雜湊。"""
+    from pool.run import SERIES_FIELDS
     from pool.store import value_sha256
+    r = next(x for x in Store(d).rows("taiex_daily") if x["date"] == day)
+    return value_sha256({f: (float(r[f]) + (bump if f == "close" else 0)) if r[f] else None for f in SERIES_FIELDS["taiex"]})
+
+
+def _avail_rows(d, rows, bump=None):
+    from pool.store import value_sha256
+    bump = bump or {}
     Store(d).append_availability([{"date": dd, "item": it, "seen_at": seen, "src": "x",
-                                   "value_sha256": value_sha256({"k": vv}), "backfill": bf}
+                                   "value_sha256": value_sha256({"k": vv}), "backfill": bf,
+                                   "series_sha256": _series_hash(d, dd, bump.get(dd, 0.0)) if it == "taiex" else ""}
                                   for dd, it, seen, vv, bf in rows], today=dt.date(2026, 11, 21))
 
 
@@ -152,10 +162,11 @@ def test_rerun_history_series_health_vixcheck(monkeypatch):
     資料日當天的 K 棒不帶入；快照的衍生值、健康狀態與 vix_check（產生在視角之後）都不沿用。"""
     d = _build()
     series = [r["date"] for r in Store(d).rows("taiex_daily") if r["date"] < "2026-11-20"]
-    ok, revised, bf = series[-5:-2], series[-2], series[-1]
-    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in ok + [revised]]
+    ok, mism, revised, bf = series[-6:-3], series[-3], series[-2], series[-1]
+    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in ok + [mism, revised]]
                 + [(revised, "taiex", "2026-11-20T19:00:00+08:00", 2, False),           # 視角之後才修訂
-                   (bf, "taiex", "2026-11-20T10:00:00+08:00", 1, True)])                # 補跑取得
+                   (bf, "taiex", "2026-11-20T10:00:00+08:00", 1, True)],                # 補跑取得
+                bump={mism: 5.0})                                                        # 序列現值和版本對不上（#47 指正 1）
     def edit(g):
         g.update(health={"alert": True, "bad": ["taiex"], "notes": ["未來的警示"]})
         g["items"]["opt_struct"]["v"]["vol"]["vix_check"] = {"suspect": True, "iv30": 20.0, "diff_pct": -50.0}
@@ -179,6 +190,49 @@ def test_rerun_allow_prev_respects_available_at(monkeypatch):
     _edit_daily(d, "2026-11-20", lambda g: g["items"]["margin"].update(available_at="2026-11-24T08:00:00+08:00"))
     code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-23")
     assert r["items"]["margin"]["status"] == "not_available_then"
+
+
+def test_rerun_series_excluded_when_availability_unreadable(monkeypatch):
+    """覆核 #47 指正 2：年度封存讀不到（版本紀錄可能不完整）時，那一年的日期都不留；主檔讀不到則全部不留。"""
+    d = _build()
+    series = [r["date"] for r in Store(d).rows("taiex_daily") if r["date"] < "2026-11-20"]
+    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in series[-3:]])
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert [h[0] for h in r["taiex_hist"]] == series[-3:]
+    (Path(d) / "series" / "availability_2026.csv").unlink()
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert r["taiex_hist"] == []
+    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in series[-3:]])
+    (Path(d) / "series" / "availability.csv").unlink()
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
+    assert r["taiex_hist"] == []
+
+
+def test_rerun_calendar_not_enough_even_if_computable(monkeypatch):
+    """覆核 #47 指正 3：日曆涵蓋不足但仍算得出日期時，也直接當不可得（不拿不足的日曆硬算）。"""
+    d = _build()
+    days = [r["date"] for r in Store(d).rows("tw_calendar")]
+    keep = [x for x in days if "2026-11-01" <= x <= "2026-11-30"]               # 算得出 tw_last，但不夠 95 天
+    (Path(d) / "series" / "tw_calendar.csv").write_text("date\n" + "".join(f"{x}\n" for x in keep), "utf-8")
+    from pool import calendar as cm
+    assert not cm.enough([dt.date.fromisoformat(x) for x in keep], dt.date(2026, 11, 21))
+    cm.compute(cm.parse_now("2026-11-21T07:50:00"), [dt.date.fromisoformat(x) for x in keep])     # 算得出來
+    code, r = _rerun(d, monkeypatch)
+    assert code == 2 and all(e["status"] == "not_available_then" for e in r["items"].values())
+
+
+def test_prior_without_status_not_replayed(monkeypatch):
+    """覆核 #47 指正 4：沒記狀態的修訂前版本（可能是 conflict）無法還原，當不可得，不推定為 ok。"""
+    d = _build()
+
+    def edit(g):
+        e = g["items"]["taiex"]
+        old = {k: e[k] for k in ("v", "src", "available_at") if k in e}
+        e.update(rev=1, v={**e["v"], "close": e["v"]["close"] + 9}, available_at="2026-11-21T09:00:00+08:00",
+                 prior=[{**old, "rev": 0}])
+    _edit_daily(d, "2026-11-20", edit)
+    code, r = _rerun(d, monkeypatch)
+    assert r["items"]["taiex"]["status"] == "not_available_then"
 
 
 def test_rerun_calendar_missing_no_external_fetch(monkeypatch):
