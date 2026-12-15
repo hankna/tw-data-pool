@@ -139,14 +139,96 @@ def test_missing_daily_snapshot_is_not_total_failure(monkeypatch):
     assert all(e["status"] == "not_available_then" for e in r["items"].values())
 
 
-def test_rerun_history_excludes_later_kbar_and_snapshot_derived(monkeypatch):
-    """盤後總覽重跑 11/20 18:23：值都在 11/21 07:15 才入池 → taiex 當時不可得；
-    近 60 日序列不得帶入事後才寫的 11/20 K 棒，快照的衍生值與健康狀態（產生在視角之後）也不沿用。"""
+def _avail_rows(d, rows):
+    from pool.store import value_sha256
+    Store(d).append_availability([{"date": dd, "item": it, "seen_at": seen, "src": "x",
+                                   "value_sha256": value_sha256({"k": vv}), "backfill": bf}
+                                  for dd, it, seen, vv, bf in rows], today=dt.date(2026, 11, 21))
+
+
+def test_rerun_history_series_health_vixcheck(monkeypatch):
+    """盤後總覽重跑 11/20 18:23：值都在 11/21 07:15 才入池 → taiex 當時不可得。
+    覆核 #36 指正 1、6：近 60 日序列只留能證明當時版本的日子（有 availability、最早一版在視角前取得、之後沒修訂），
+    資料日當天的 K 棒不帶入；快照的衍生值、健康狀態與 vix_check（產生在視角之後）都不沿用。"""
     d = _build()
+    series = [r["date"] for r in Store(d).rows("taiex_daily") if r["date"] < "2026-11-20"]
+    ok, revised, bf = series[-5:-2], series[-2], series[-1]
+    _avail_rows(d, [(x, "taiex", f"{x}T14:31:00+08:00", 1, False) for x in ok + [revised]]
+                + [(revised, "taiex", "2026-11-20T19:00:00+08:00", 2, False),           # 視角之後才修訂
+                   (bf, "taiex", "2026-11-20T10:00:00+08:00", 1, True)])                # 補跑取得
+    def edit(g):
+        g.update(health={"alert": True, "bad": ["taiex"], "notes": ["未來的警示"]})
+        g["items"]["opt_struct"]["v"]["vol"]["vix_check"] = {"suspect": True, "iv30": 20.0, "diff_pct": -50.0}
+    _edit_daily(d, "2026-11-20", edit)
     code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-20")
     assert r["items"]["taiex"]["status"] == "not_available_then"
-    assert r["taiex_hist"] and r["taiex_hist"][-1][0] < "2026-11-20"
+    assert [h[0] for h in r["taiex_hist"]] == ok
+    assert any("加權序列排除" in n for n in r["read"]["notes"])
     assert r["derived"] is None
+    assert "未來的警示" not in json.dumps(r["health"], ensure_ascii=False) and r["health"].get("bad") in (None, [])
+    assert not any("台指 VIX 疑似異常" in n for n in r["read"]["notes"])
+
+
+def test_rerun_allow_prev_respects_available_at(monkeypatch):
+    """allow_prev：前一交易日的值也要視角時間前已入池。11/23（週一）重跑盤後總覽：當天快照不存在，
+    margin 取 11/20 的值；它 11/21 07:15 入池，早於 11/23 18:23 → 可用；改成 11/24 才入池 → 當時不可得。"""
+    d = _build()
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-23")
+    assert r["items"]["margin"]["via"] == "pool" and r["items"]["margin"]["asof"] == "2026-11-20"
+    assert r["items"]["taiex"]["status"] == "not_available_then"
+    _edit_daily(d, "2026-11-20", lambda g: g["items"]["margin"].update(available_at="2026-11-24T08:00:00+08:00"))
+    code, r = _rerun(d, monkeypatch, profile="panhou", date="2026-11-23")
+    assert r["items"]["margin"]["status"] == "not_available_then"
+
+
+def test_rerun_calendar_missing_no_external_fetch(monkeypatch):
+    """覆核 #36 指正 3：歷史重跑不向外補抓交易日曆；日曆不足時全部標當時不可得、結束碼 2（不是 3）。"""
+    d = _build()
+    (Path(d) / "series" / "tw_calendar.csv").write_text("date\n2026-11-20\n", "utf-8")
+    code, r = _rerun(d, monkeypatch)
+    assert code == 2 and r["read"]["rerun"] is True
+    assert all(e["status"] == "not_available_then" for e in r["items"].values())
+
+
+def test_prior_replay_uses_version_status(monkeypatch):
+    """覆核 #36 指正 2：修訂前是 ok、修訂後是 conflict，回放取舊版時狀態也是舊版的 ok，不帶事後的對帳結果。"""
+    d = _build()
+
+    def edit(g):
+        e = g["items"]["taiex"]
+        old = {k: e[k] for k in ("v", "src", "status", "available_at") if k in e}
+        e.update(status="conflict", xcheck="conflict", alt={"src": "x", "v": {}}, rev=1,
+                 v={**e["v"], "close": e["v"]["close"] + 9}, available_at="2026-11-21T09:00:00+08:00", prior=[{**old, "rev": 0}])
+    _edit_daily(d, "2026-11-20", edit)
+    code, r = _rerun(d, monkeypatch)
+    e = r["items"]["taiex"]
+    assert e["status"] == "ok" and "xcheck" not in e and "alt" not in e and e["rev"] == 0
+
+
+def test_prior_capped_and_unchanged_refetch_keeps_snapshot(monkeypatch):
+    """覆核 #36 指正 7：連續修訂超過 5 次只留最近 5 版；內容相同的重抓不改 prior 與快照編號。"""
+    from pool import digest as dg
+    d = tempfile.mkdtemp()
+    st = Store(d)
+    out = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=_clock("2026-11-21T07:15:00+08:00"))
+    real = dg.resolve
+    bump = [0]
+
+    def revised(name, cfg, ctx, policy):
+        e = real(name, cfg, ctx, policy)
+        if name == "taiex" and e["status"] == "ok":
+            e = {**e, "v": {**e["v"], "close": e["v"]["close"] + bump[0]}}
+        return e
+    monkeypatch.setattr(dg, "resolve", revised)
+    for i in range(1, 8):
+        bump[0] = i
+        out = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=_clock(f"2026-11-21T0{8 + i // 6}:{(i * 7) % 60:02d}:00+08:00"),
+                         force=True, only={"taiex"})
+    e = out["items"]["taiex"]
+    assert e["rev"] == 7 and len(e["prior"]) == 5 and [x["rev"] for x in e["prior"]] == [2, 3, 4, 5, 6]
+    again = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=_clock("2026-11-21T10:00:00+08:00"),
+                       force=True, only={"taiex"})
+    assert again["items"]["taiex"]["prior"] == e["prior"] and again["snapshot_id"] == out["snapshot_id"]
 
 
 # ---- 當日執行行為不變 ----
@@ -191,6 +273,19 @@ def test_same_day_without_now_reads_latest(monkeypatch):
     code2 = pool_read.main(["--profile", "chaodilu", "--date", "2026-11-21", "--out", f, "--data-dir", d], http=FixtureHttp())
     r2 = json.loads(Path(f).read_text("utf-8"))
     assert code1 == code2 == 0 and r1["items"] == r2["items"] and "rerun" not in r2["read"]
+
+
+def test_negative_age_latest_health_not_inherited():
+    """覆核 #36 指正 4：被拒用的未來快照，它的 health（bad、alert、notes）也不沿用。"""
+    d = _build()
+    p = Path(d) / "latest" / "digest.json"
+    g = json.loads(p.read_text("utf-8"))
+    g["health"] = {"alert": True, "bad": ["taiex"], "notes": ["未來的警示"], "clock_late": False}
+    p.write_text(json.dumps(g, ensure_ascii=False), "utf-8")
+    code, r = _sameday(d, now="2026-11-21T06:15:00")
+    assert "未來的警示" not in json.dumps(r["health"], ensure_ascii=False) and not r["health"].get("bad")
+    code, r = _sameday(d, now="2026-11-21T07:50:00")             # 正常年齡照舊沿用
+    assert "未來的警示" in r["health"]["notes"]
 
 
 def test_negative_age_latest_rejected():
