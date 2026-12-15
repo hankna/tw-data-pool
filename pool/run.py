@@ -230,6 +230,8 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
         row = {"date": e["asof"], "item": n, "seen_at": e["available_at"], "pub_at": e.get("pub_at") or "",
                "src": e.get("src", ""), "value_sha256": value_sha256(e.get("v")), "backfill": bool(e.get("backfill")),
                "_value": e.get("v"), "_reuse": not e.get("_obs")}
+        if e.get("_obs") and e.get("_seen"):
+            row["_seen_obs"] = e["_seen"]
         flds = SERIES_FIELDS.get(n)
         if flds and isinstance(e.get("v"), dict):
             row["series_sha256"] = value_sha256({f: e["v"].get(f) for f in flds})
@@ -324,6 +326,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                 # 本輪實際抓到的值都是新觀測（值沒變也算）：修訂值第一次寫 availability 失敗時，下一輪重抓到同值仍會補記
                 # （第 4 輪覆核 #48 指正 1）；沿用前一輪的項目才標 _reuse
                 e["_obs"] = True
+                e["_seen"] = seen                  # 本輪實際抓取完成的時鐘（值沒變時 available_at 沿用舊版，順序倒置時才用它）
                 changed = not done or prev.get("v") != e["v"]
                 if done and changed:
                     e["rev"] = prev.get("rev", 0) + 1
@@ -389,6 +392,7 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     for e in items.values():
         e.pop("fresh", None)
         e.pop("_obs", None)
+        e.pop("_seen", None)
     bad = [n for n, e in items.items() if cat["items"][n].get("key") and e["status"] in ("missing", "conflict")]
     delay = ""
     if scheduled_for:

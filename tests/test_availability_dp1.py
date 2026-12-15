@@ -410,3 +410,48 @@ def test_legacy_variants_mixed_types_and_huge_ints(tmp_path):
     assert st.append_availability([row], today=TODAY, effective=eff) == [] and eff[("2026-12-11", "taiex")]["same"] is True
     huge = {"x": 10 ** 400, "y": 2.0}
     assert legacy_value_sha256s(huge) and value_sha256(huge)
+
+
+def test_unchanged_refetch_after_newer_other_version_records_this_run_time(tmp_path):
+    """第 5 輪覆核 #50 指正 1：digest 是 A（取得時間 t0），availability 最新版已是 B（t1 > t0），本輪重抓到 A
+    （值沒變，available_at 沿用 t0）。若照 t0 記就早於 B，版本順序倒置；要用本輪實際抓取時間 t2 追加為新的一版。"""
+    from pool.run import update_series
+    st = Store(tmp_path)
+    st.append_availability([_row(date="2026-11-20", item="tpex", seen="2026-11-21T08:00:00+08:00", v={"close": 1.0})], today=TODAY)
+    st.append_availability([_row(date="2026-11-20", item="tpex", seen="2026-11-21T09:00:00+08:00", v={"close": 2.0})], today=TODAY)
+    e = {"status": "ok", "asof": "2026-11-20", "src": "TPEx:x", "v": {"close": 1.0}, "available_at": "2026-11-21T08:00:00+08:00",
+         "_obs": True, "_seen": "2026-11-21T10:00:00+08:00"}
+    update_series(st, {"tpex": e}, {}, "x", wall_iso="2026-11-21T10:00:01+08:00")
+    rows = [r for r in st.rows("availability") if r["item"] == "tpex"]
+    assert [(r["rev"], r["seen_at"], r["value_sha256"]) for r in rows] == [
+        ("0", "2026-11-21T08:00:00+08:00", value_sha256({"close": 1.0})),
+        ("1", "2026-11-21T09:00:00+08:00", value_sha256({"close": 2.0})),
+        ("2", "2026-11-21T10:00:00+08:00", value_sha256({"close": 1.0}))]
+    assert [r["seen_at"] for r in rows] == sorted(r["seen_at"] for r in rows)        # 版本順序與時間順序一致
+    assert e["available_at"] == "2026-11-21T10:00:00+08:00"                           # digest 對齊新的一版
+    # 再跑一次同值：最新一版就是這個值，不再追加
+    e2 = {**e, "available_at": "2026-11-21T10:00:00+08:00", "_seen": "2026-11-21T11:00:00+08:00"}
+    update_series(st, {"tpex": e2}, {}, "x", wall_iso="2026-11-21T11:00:01+08:00")
+    assert len([r for r in st.rows("availability") if r["item"] == "tpex"]) == 3
+
+
+def test_unchanged_refetch_run_level_keeps_order(tmp_path, monkeypatch):
+    """同一個情境走完整的 run：先跑出 digest（值 A），availability 另外追加較晚的 B，再強制重抓到 A。"""
+    from pool import digest as dg
+    st = Store(tmp_path)
+    clk = _Clock("2026-11-21T07:20:00+08:00")
+    out = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
+    e0 = out["items"]["taiex"]
+    a_at = e0["available_at"]
+    b_at = "2026-11-21T08:30:00+08:00"
+    st.append_availability([{"date": e0["asof"], "item": "taiex", "seen_at": b_at, "src": "x",
+                             "value_sha256": value_sha256({"close": 9.0})}], today=dt.date(2026, 11, 21))
+    clk2 = _Clock("2026-11-21T09:00:00+08:00")
+    out2 = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk2, force=True, only={"taiex"})
+    vers = [r for r in st.rows("availability") if r["item"] == "taiex" and r["date"] == e0["asof"]]
+    assert [r["rev"] for r in vers] == ["0", "1", "2"]
+    assert [r["seen_at"] for r in vers] == sorted(r["seen_at"] for r in vers)
+    assert vers[2]["seen_at"] > b_at and vers[2]["seen_at"] != a_at
+    assert vers[2]["value_sha256"] == vers[0]["value_sha256"]
+    assert out2["items"]["taiex"]["available_at"] == vers[2]["seen_at"]
+    assert "_seen" not in out2["items"]["taiex"] and "_obs" not in out2["items"]["taiex"]

@@ -357,7 +357,7 @@ class Store:
         """availability 版本列只增不改（#23 第 1 項，DP-1）。
 
         每筆新列帶 date、item、seen_at、src、value_sha256（可選 pub_at、backfill、series_sha256；不寫進檔案的
-        _value＝原值（最新一版是舊編碼的列時用來算舊編碼雜湊；也可直接給 _alt_hashes）、_reuse＝沿用前一輪的值）。
+        _value＝原值（最新一版是舊編碼的列時用來算舊編碼雜湊；也可直接給 _alt_hashes）、_reuse＝沿用前一輪的值、_seen_obs＝本輪實際抓取時間，只有重抓到同一個值而最新一版已是別的值時才取代過舊的 seen_at）。
         版本比對看主檔與該年度封存兩邊（取 rev 最大的一版），規則：
         - 最新一版的 value_sha256 相同：略過（同值重寫、補跑取得同一個值都不改既有列）。
         - 最新一版是建置前的舊列（沒有雜湊、沒有取得時間）而新列是補跑：略過。補跑沒有前值可比，分不出是修訂還是同值，
@@ -407,7 +407,14 @@ class Store:
                 if not last["value_sha256"] and n["backfill"] == "true":
                     continue                                   # 舊列＋補跑：分不出是否修訂，保留舊列
                 if last["seen_at"] and n["seen_at"] < last["seen_at"]:
-                    continue                                   # 過時的觀測
+                    # 過時的觀測。但本輪實際重抓到的值（_seen_obs）是新觀測：值沒變所以沿用舊的取得時間，
+                    # 而最新一版已是別的值、取得時間又不早於它時，改記本輪實際抓取時間，版本順序才不倒置
+                    # （第 5 輪覆核 #50 指正 1）。沒有 _seen_obs（沿用或舊 digest 的值）照舊略過
+                    obs_at = raw.get("_seen_obs") or ""
+                    if obs_at and obs_at >= last["seen_at"]:
+                        n["seen_at"] = str(obs_at)
+                    else:
+                        continue
             n["rev"] = str(int(last["rev"]) + 1) if last is not None else "0"
             n["first_ok_at"] = first.setdefault(k, n["seen_at"])
             latest[k] = n

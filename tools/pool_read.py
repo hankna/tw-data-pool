@@ -99,14 +99,19 @@ def _pit_days(data_dir, item: str, now: dt.datetime, series_rows: dict, fields) 
     need = {"date", "item", "rev", "seen_at"}
 
     def load(rel):
-        """讀一個版本紀錄檔並逐列驗證（覆核 #49 指正 2、4）：空檔、缺必要欄、rev 不是整數都算無效，回 None。"""
+        """讀一個版本紀錄檔並逐列驗證（覆核 #49 指正 2、4）：空檔、缺必要欄、rev 缺漏／空白／負數／不是整數都算無效，回 None。"""
         try:
             rd = csv.DictReader(io.StringIO(read_data_file(rel, data_dir).decode("utf-8")))
             if not rd.fieldnames or not need <= set(rd.fieldnames):
                 return None
             out = []
             for r in rd:
-                r["rev"] = int(r.get("rev") or 0)
+                raw = r.get("rev")
+                if raw is None or not str(raw).strip():
+                    return None                       # 截斷列或空白版本號不能當第 0 版（第 5 輪覆核 #50 指正 2）
+                r["rev"] = int(raw)
+                if r["rev"] < 0:
+                    return None
                 out.append(r)
             return out
         except Exception:  # noqa: BLE001
