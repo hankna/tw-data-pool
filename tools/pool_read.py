@@ -51,6 +51,7 @@ def _prev_ok(e, tw_prev: str, fields=()):
 
 
 NA_THEN = "not_available_then"   # 歷史重跑時，報告視角時間當下資料池還沒有這一版值
+PRIOR_FIELDS = ("v", "src", "status", "xcheck", "alt", "available_at", "backfill", "rev")   # 與 pool/run.py 的 prior 欄位一致
 
 
 def _ts(s):
@@ -74,11 +75,40 @@ def _avail_version(e, now: dt.datetime):
             continue
         if i == 0:
             return {k: y for k, y in e.items() if k != "prior"}
-        out = {k: y for k, y in e.items() if k not in ("prior", "v", "src", "available_at", "backfill", "rev", "alt", "xcheck")}
-        out.update({k: x[k] for k in ("v", "src", "available_at", "backfill", "rev") if k in x})
+        # 修訂前的版本只用那一版自己記的欄位（狀態、對帳結果都可能在修訂後改變，覆核 #36 指正 2）；
+        # 舊版沒記狀態的視為 ok（修訂前一定是完成狀態才會留下）
+        out = {"asof": e.get("asof"), "status": x.get("status", "ok")}
+        if e.get("label"):
+            out["label"] = e["label"]
+        out.update({k: x[k] for k in PRIOR_FIELDS if k in x and k != "status"})
         out["note"] = f"歷史重跑取當時那一版（rev {x.get('rev', 0)}；之後修訂過）"
         return out
     return None
+
+
+def _pit_days(data_dir, item: str, now: dt.datetime, years) -> set:
+    """availability（主檔＋年度封存）裡，item 在 now 當下已取得、之後沒有再修訂的資料日。
+    條件：有 seen_at 的版本、最早一版的 seen_at ≤ now、不是補跑、而且沒有任何一版的 seen_at > now。"""
+    import csv, io
+    rows = []
+    for rel in ["series/availability.csv"] + [f"series/availability_{y}.csv" for y in sorted(years)]:
+        try:
+            rows += list(csv.DictReader(io.StringIO(read_data_file(rel, data_dir).decode("utf-8"))))
+        except Exception:  # noqa: BLE001
+            continue
+    by: dict = {}
+    for r in rows:
+        if r.get("item") == item and r.get("date"):
+            by.setdefault(r["date"], {})[r.get("rev") or "0"] = r
+    out = set()
+    for d, vers in by.items():
+        ts = [(_ts(v.get("seen_at")), v.get("backfill") == "true") for v in vers.values()]
+        if not ts or any(t is None for t, _ in ts):
+            continue
+        first = min(ts, key=lambda x: x[0])
+        if first[0] <= now and not first[1] and all(t <= now for t, _ in ts):
+            out.add(d)
+    return out
 
 
 def _na_reason(e, now: dt.datetime) -> str:
@@ -349,10 +379,21 @@ def main(argv=None, http=None) -> int:
     except Exception:  # noqa: BLE001
         pass
     try:
-        if not cal_mod.enough(days, now.date()):
+        if not cal_mod.enough(days, now.date()) and not rerun:
             days = cal_mod.fetch_days(http, now.date())
         cal = cal_mod.compute(now, days)
     except Exception as e:  # noqa: BLE001
+        if rerun:
+            # 歷史重跑不向外補抓日曆（拿到的是今天的版本，覆核 #36 指正 3）；也不回結束碼 3（會讓報告退回外部抓取）
+            res = {"profile": a.profile, "date": a.date, "read_at": now.isoformat(timespec="seconds"),
+                   "items": {n: {"status": NA_THEN, "asof": None, "via": "none", "notes": ["當時不可得：資料池交易日曆不足"]}
+                             for n in prof["need"]},
+                   "derived": None, "taiex_hist": [], "health": {"alert": False, "notes": []},
+                   "read": {"exit": 2, "rerun": True, "not_available_then": list(prof["need"]), "missing": list(prof["need"]),
+                            "notes": [f"歷史重跑：資料池交易日曆不足（{str(e)[:60]}），不向外補抓"]}}
+            Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1) + "\n", "utf-8")
+            print(f"歷史重跑：資料池交易日曆不足，全部項目標當時不可得（{str(e)[:60]}）")
+            return 2
         print(f"完全失敗：無交易日曆（{str(e)[:60]}）")
         return 3
 
@@ -368,11 +409,12 @@ def main(argv=None, http=None) -> int:
         notes.append(f"歷史重跑：只用 {now.isoformat(timespec='minutes')} 以前已入池的值，其餘標當時不可得，不讀穿")
 
     stale = digest is None
+    future = False                       # 快照產生在報告時間之後（資料年齡為負）
     if digest and not rerun:
         age = (now - dt.datetime.fromisoformat(digest["generated_at"])).total_seconds() / 3600
         if age < 0:
-            # 快照產生時間晚於報告時間：讀到的是之後才產生的快照，拒用（DP-2）
-            stale = True
+            # 快照產生時間晚於報告時間：讀到的是之後才產生的快照，拒用（DP-2）；它的健康狀態也不沿用（覆核 #36 指正 4）
+            stale = future = True
             notes.append(f"資料池快照產生時間晚於報告時間（資料年齡 {age:.1f} 小時），拒用")
         elif age > STALE_HOURS:
             stale = True
@@ -503,6 +545,14 @@ def main(argv=None, http=None) -> int:
         import csv, io
         series = [r for r in csv.DictReader(io.StringIO(read_data_file("series/taiex_daily.csv", a.data_dir).decode("utf-8")))
                   if r["date"] < cal["tw_last"] or (r["date"] == cal["tw_last"] and not rerun)]
+        if rerun:
+            # 序列存的是現值：只留能證明視角時間當時就是這個值的日子（覆核 #36 指正 1）——availability 有 taiex 這一天
+            # 的版本、最早一版在視角時間之前取得、而且沒有在視角時間之後修訂。建置前的舊列沒有取得時間（L1），不留
+            ok_days = _pit_days(a.data_dir, "taiex", now, {r["date"][:4] for r in series})
+            drop = [r["date"] for r in series if r["date"] not in ok_days]
+            series = [r for r in series if r["date"] in ok_days]
+            if drop:
+                notes.append(f"歷史重跑：加權序列排除 {len(drop)} 天沒有可證明當時版本的資料（最近一天 {drop[-1]}）")
         # 歷史重跑時資料日當天的 K 棒只取當時入池的 taiex 項目（下面補進），不讀序列裡事後才寫入的值
         hist = [[r["date"], *(float(r[k]) if r[k] else None for k in ("open", "high", "low", "close"))] for r in series][-60:]
     except Exception:  # noqa: BLE001
@@ -544,7 +594,7 @@ def main(argv=None, http=None) -> int:
             vx["suspect"] = True                     # 項目照樣提供，但標明不可直接引用
         if derived and derived.get("sigma1_vix_pts") is not None:
             derived = {**derived, "sigma1_vix_pts": None}   # 用異常 VIX 推的一日 1σ 不提供，報告改用 sigma1_rv_pts
-    base = digest
+    base = None if future else digest
     if rerun and digest:
         try:   # 歷史重跑：快照產生在報告時間之後，它的健康狀態不是當時的狀態，不沿用
             if dt.datetime.fromisoformat(digest["generated_at"]) > now:
