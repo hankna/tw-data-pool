@@ -6297,7 +6297,8 @@
    "vix": {
     "asof": null,
     "notes": [
-     "TAIFEX：SourceError：taifex.com.tw 模擬失效"
+     "TAIFEX：SourceError：taifex.com.tw 模擬失效",
+     "FinMind：SourceError：FinMind 模擬失效"
     ],
     "stale": {
      "asof": "2026-11-20",
