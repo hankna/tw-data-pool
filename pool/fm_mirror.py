@@ -32,10 +32,6 @@ MIRRORS = {
                      ["date", "futures_id", "contract_date", "trading_session", "open_interest"], 800),
     "fm_tx_daily": ("TaiwanFuturesDaily", "TX",
                     ["date", "futures_id", "contract_date", "trading_session", "open", "close"], 1360),
-    # 台指 VIX 的 FinMind 備援核對用（#23 第 6 項 DP-5，2026-12-15）：catalog 宣告了 FinMind:TaiwanOptionVix，
-    # digest 沒註冊；這個資料集要 Sponsor 權杖，只有資料池的 Actions 有。先鏡像約 40 天，拿來和期交所官方月檔
-    # 逐日核對收盤，一致才註冊、不一致就刪宣告；核對完由同一張工單移除本鏡像。欄位照 FinMind 原樣全留（cols＝None）。
-    "fm_vix": ("TaiwanOptionVix", None, None, 40),
 }
 
 

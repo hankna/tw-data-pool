@@ -170,6 +170,26 @@ def usd_twd(ctx):
     return {"spot_buy": r["spot_buy"], "spot_sell": r["spot_sell"], "mid": rnd((r["spot_buy"] + r["spot_sell"]) / 2)}, D
 
 
+def vix(ctx):
+    """台指 VIX 的 FinMind 備援（TaiwanOptionVix，要 Sponsor 權杖；#23 第 6 項 DP-5，2026-12-15 註冊）。
+    資料是盤中每 15 秒一筆（date、time、vix）；收盤取資料日 13:45:00 那一筆。2026-11-05～12-14 共 28 個交易日
+    和期交所官方月檔的收盤逐日核對，全部相同。官方的「收盤前 1 分鐘平均」用 15 秒資料重算不出相同的值（差到 0.1），
+    所以 close_1min_avg 留空，不拿近似值充數。13:45:00 那一筆還沒出現就 NotYet。"""
+    D = ctx.d("tw_last")
+    rows = _rows(ctx, "TaiwanOptionVix", None, D - dt.timedelta(days=14), D + dt.timedelta(days=1))
+    close = {}
+    for r in rows:
+        if str(r.get("time", "")).startswith("13:45:00") and r.get("date"):
+            v = num(r.get("vix"))
+            if v is not None:
+                close[str(r["date"])[:10]] = v
+    if iso(D) not in close:
+        raise NotYet(f"FinMind 台指 VIX 尚無 {iso(D)} 13:45 收盤")
+    prev = [d for d in close if d < iso(D)]
+    chg = rnd(close[iso(D)] - close[max(prev)]) if prev else None
+    return {"close": close[iso(D)], "close_1min_avg": None, "chg": chg}, D
+
+
 # ---- 美股 ----
 def _us_asof(ctx, latest: str) -> dt.date:
     """最新一筆日期 ≥ 預期日才算到；若已過預期日 05:00 起算 10 小時仍沒有，視為美國休市、採最新一筆。"""

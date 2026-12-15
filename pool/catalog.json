@@ -236,14 +236,14 @@
    "key": true,
    "sources": [
     "TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt",
-    "FinMind:TaiwanOptionVix（需有效金鑰）"
+    "FinMind:TaiwanOptionVix"
    ],
    "fields": {
     "close": "13:45 最後一筆",
-    "close_1min_avg": "收盤前 1 分鐘平均",
+    "close_1min_avg": "收盤前 1 分鐘平均（只有官方月檔有；FinMind 備援時為 null）",
     "chg": "對前一交易日 close"
    },
-   "note": "官方月檔為 Big5、Tab 分隔，前兩列是表頭與分隔線。月初第一個交易日前，新月份檔可能不存在，改讀上月檔取前一日值。"
+   "note": "官方月檔為 Big5、Tab 分隔，前兩列是表頭與分隔線。月初第一個交易日前，新月份檔可能不存在，改讀上月檔取前一日值。FinMind 備援（TaiwanOptionVix，需 Sponsor 權杖，盤中每 15 秒一筆）取 13:45:00 那一筆當收盤；2026-12-15 核對 2026-11-05～12-14 共 28 個交易日與官方月檔收盤全部相同後註冊（#23 第 6 項 DP-5）。收盤前 1 分鐘平均重算不出官方值，備援時為 null。"
   },
   "opt_struct": {
    "group": "tw_close",

@@ -21,10 +21,7 @@ class _Http:
         while d <= e:
             if d.weekday() < 5:
                 ds = d.isoformat()
-                if params["dataset"] == "TaiwanOptionVix":          # DP-5 核對用鏡像：欄位照原樣
-                    assert "data_id" not in params
-                    out.append({"date": ds, "VIX": 40.1, "extra_field": "x"})
-                elif params["dataset"] == "TaiwanFuturesInstitutionalInvestors":
+                if params["dataset"] == "TaiwanFuturesInstitutionalInvestors":
                     for inv in ("外資", "投信", "自營商"):
                         out.append({"date": ds, "futures_id": "MTX", "institutional_investors": inv,
                                     "long_open_interest_balance_volume": 100, "short_open_interest_balance_volume": 120,
@@ -51,14 +48,11 @@ def test_full_backfill_then_incremental(tmp_path):
     assert len({r["institutional_investors"] for r in inst}) == 3 and "long_deal_volume" not in inst[0]
     assert s["series"]["fm_mtx_daily"]["last"] == "2026-12-10"
     n_full = len(h.calls)
-    assert n_full == 5 + 5 + 8 + 1                                                   # 182 天一段；fm_vix 40 天一段
-    vix = st.rows("fm_vix")
-    assert list(vix[0]) == ["date", "VIX", "extra_field"] and vix[-1]["date"] == "2026-12-10"
-    assert vix[0]["date"] >= (D - dt.timedelta(days=40 + fm_mirror.KEEP_EXTRA)).isoformat()
+    assert n_full == 5 + 5 + 8                                                       # 182 天一段
     # 隔一天：只從最後一天往前 10 天重抓，每組一次請求
     h.calls.clear()
     fm_mirror.ensure(h, st, dt.date(2026, 12, 11), sleep=0)
-    assert len(h.calls) == 4 and all(p["start_date"] == "2026-11-30" for p, _ in h.calls)
+    assert len(h.calls) == 3 and all(p["start_date"] == "2026-11-30" for p, _ in h.calls)
     tx2 = st.rows("fm_tx_daily")
     assert tx2[-1]["date"] == "2026-12-11" and len(tx2) == len(tx) + 1             # 重抓段落不重複
     assert len({(r["date"], r["contract_date"]) for r in tx2}) == len(tx2)
