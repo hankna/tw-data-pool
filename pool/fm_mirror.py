@@ -32,6 +32,10 @@ MIRRORS = {
                      ["date", "futures_id", "contract_date", "trading_session", "open_interest"], 800),
     "fm_tx_daily": ("TaiwanFuturesDaily", "TX",
                     ["date", "futures_id", "contract_date", "trading_session", "open", "close"], 1360),
+    # 台指 VIX 的 FinMind 備援核對用（#23 第 6 項 DP-5，2026-12-15）：catalog 宣告了 FinMind:TaiwanOptionVix，
+    # digest 沒註冊；這個資料集要 Sponsor 權杖，只有資料池的 Actions 有。先鏡像約 40 天，拿來和期交所官方月檔
+    # 逐日核對收盤，一致才註冊、不一致就刪宣告；核對完由同一張工單移除本鏡像。欄位照 FinMind 原樣全留（cols＝None）。
+    "fm_vix": ("TaiwanOptionVix", None, None, 40),
 }
 
 
@@ -42,6 +46,8 @@ class MirrorStop(Exception):
 def _keep(name: str, r: dict) -> bool:
     if not isinstance(r, dict) or not r.get("date"):
         return False
+    if name == "fm_vix":
+        return True
     if name == "fm_mtx_inst":
         return r.get("futures_id") == "MTX"
     if r.get("trading_session") != "position" or "/" in str(r.get("contract_date", "")):
@@ -53,7 +59,9 @@ def _get(http, dataset: str, data_id: str, start: str, end: str) -> list:
     tok = getattr(http, "token", None)
     if not tok or getattr(http, "token_state", "none") != "valid":
         raise MirrorStop("no-token")
-    p = {"dataset": dataset, "data_id": data_id, "start_date": start, "end_date": end}
+    p = {"dataset": dataset, "start_date": start, "end_date": end}
+    if data_id:
+        p["data_id"] = data_id
     try:
         j = http.json(FINMIND, p, headers={"Authorization": f"Bearer {tok}"})
     except Exception as e:  # noqa: BLE001
@@ -75,7 +83,8 @@ def _fetch(http, name: str, start: dt.date, end: dt.date, sleep: float) -> list:
         first = False
         for r in _get(http, dataset, data_id, cur.isoformat(), nxt.isoformat()):
             if _keep(name, r):
-                out.append({c: ("" if r.get(c) is None else str(r.get(c))) for c in cols})
+                keys = cols or [k for k in r if isinstance(k, str)]
+                out.append({c: ("" if r.get(c) is None else str(r.get(c))) for c in keys})
         cur = nxt + dt.timedelta(days=1)
     return out
 
@@ -85,7 +94,7 @@ def _sort_key(r: dict) -> tuple:
 
 
 def ensure(http, store, D: dt.date, sleep: float = 1.0) -> dict:
-    """更新三組鏡像到資料日 D。回傳並寫入 logs/fm_mirror.json 的狀態。任何一組失敗都不影響其他項目與既有檔案。"""
+    """更新各組鏡像到資料日 D。回傳並寫入 logs/fm_mirror.json 的狀態。任何一組失敗都不影響其他項目與既有檔案。"""
     status = {"at": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
               "D": D.isoformat(), "series": {}}
     stop = None
@@ -104,8 +113,9 @@ def ensure(http, store, D: dt.date, sleep: float = 1.0) -> dict:
                     rows = ([] if full else [r for r in rows if r["date"] < s]) + new
                     cut = (floor - dt.timedelta(days=KEEP_EXTRA)).isoformat()
                     rows = sorted((r for r in rows if r["date"] >= cut), key=_sort_key)
+                    wcols = cols or ["date"] + sorted({k for r in rows for k in r if k != "date"})
                     store._path(name).parent.mkdir(parents=True, exist_ok=True)
-                    _atomic_write(store._path(name), _csv_text(cols, rows))
+                    _atomic_write(store._path(name), _csv_text(wcols, rows))
                 info["fetched"] = len(new)
             except MirrorStop as e:
                 stop = str(e)
