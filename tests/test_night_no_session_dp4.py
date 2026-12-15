@@ -99,28 +99,74 @@ def test_source_errors_still_missing(env, monkeypatch):
     assert go("2026-12-16T09:30:00")["items"]["tx_night"]["status"] == "missing"
 
 
-def test_pool_read_honors_no_session(env):
-    """報告端：no_session 照實交出，不讀穿、不算缺項、不沿用舊值。"""
+def _read(root, monkeypatch, need, date, now, extra=()):
+    """只讀 need 這幾項的 profile；回傳 (輸出, 讀穿時對來源的呼叫次數)。"""
+    import tempfile
+    from pathlib import Path
     from tests.test_more import pool_read
+    cat = dg.load_catalog()
+    cat = {**cat, "profiles": {**cat["profiles"], "t": {"report": "測試 05:37", "need": need}}}
+    monkeypatch.setattr(dg, "load_catalog", lambda path=None: cat)
+    calls = []
+    real_csv, real_rows = taifex._csv, finmind._rows
+    monkeypatch.setattr(taifex, "_csv", lambda *a, **k: calls.append("taifex") or real_csv(*a, **k))
+    monkeypatch.setattr(finmind, "_rows", lambda *a, **k: calls.append("finmind") or real_rows(*a, **k))
+    (root / "series").mkdir(exist_ok=True)
+    (root / "series" / "tw_calendar.csv").write_text("date\n" + "".join(f"{d}\n" for d in DAYS), "utf-8")
+    f = tempfile.mktemp()
+    pool_read.main(["--profile", "t", "--date", date, "--out", f, "--data-dir", str(root), "--now", now, *extra], http=None)
+    return json.loads(Path(f).read_text("utf-8")), calls
+
+
+def test_pool_read_honors_no_session(env, monkeypatch):
+    """報告端：no_session 照實交出，啟用讀穿時也不讀穿、不算缺項、不沿用舊值（覆核 #38 指正 4：不帶 --no-direct）。"""
     src, go, root = env
     src.rows["2026-12-15"] = [row("2026/12/15")]
     go("2026-12-15T05:30:00")
     go("2026-12-16T09:30:00")
-    import tempfile
-    from pathlib import Path
-    f = tempfile.mktemp()
-
-    class NoNet:
-        def __getattr__(self, n):
-            raise AssertionError("no_session 不得讀穿")
-    (root / "series").mkdir(exist_ok=True)
-    (root / "series" / "tw_calendar.csv").write_text("date\n" + "".join(f"{d}\n" for d in DAYS), "utf-8")
-    pool_read.main(["--profile", "ustw", "--date", "2026-12-16", "--out", f, "--data-dir", str(root),
-                    "--now", "2026-12-16T09:40:00", "--no-direct"], http=NoNet())
-    r = json.loads(Path(f).read_text("utf-8"))
+    r, calls = _read(root, monkeypatch, ["tx_night"], "2026-12-16", "2026-12-16T09:40:00")
     e = r["items"]["tx_night"]
     assert e["status"] == "no_session" and e["via"] == "pool" and "v" not in e
-    assert "tx_night" not in r["read"]["missing"] and r["read"]["no_session"] == ["tx_night"]
+    assert "tx_night" not in r["read"]["missing"] and r["read"]["no_session"] == ["tx_night"] and calls == []
+
+
+def test_pool_read_no_session_used_even_if_digest_stale(env, monkeypatch):
+    """覆核 #38 指正 1：快照過期（> 26 小時）但歸屬日相同，no_session 照用、不讀穿。
+    週五夜盤（12/18 15:00～12/19 05:00）歸屬下週一 12/21；週六 09:30 定案，週一 04:00 讀時已過 42 小時。"""
+    src, go, root = env
+    src.rows["2026-12-18"] = [row("2026/12/18", contract="202701")]
+    go("2026-12-18T05:30:00")
+    e = go("2026-12-19T09:30:00")["items"]["tx_night"]
+    assert e["status"] == "no_session" and e["asof"] == "2026-12-21"
+    r, calls = _read(root, monkeypatch, ["tx_night"], "2026-12-21", "2026-12-21T04:00:00")
+    assert any("過期" in n for n in r["read"]["notes"])
+    assert r["items"]["tx_night"]["status"] == "no_session" and calls == [] and r["read"]["missing"] == []
+
+
+def test_pool_read_no_session_only_for_night_group(env, monkeypatch):
+    """覆核 #38 指正 2：其他項目帶 no_session 不得免除讀穿與缺項判定。"""
+    src, go, root = env
+    go("2026-12-16T09:30:00")
+    p = root / "latest" / "digest.json"
+    g = json.loads(p.read_text("utf-8"))
+    g["items"]["vix"] = {"status": "no_session", "asof": "2026-12-15"}
+    p.write_text(json.dumps(g), "utf-8")
+    r, _ = _read(root, monkeypatch, ["vix"], "2026-12-16", "2026-12-16T09:40:00", ["--no-direct"])
+    assert "vix" in r["read"]["missing"] and "no_session" not in r["read"]
+
+
+@pytest.mark.parametrize("bad_first", [True, False])
+def test_mixed_source_failure_is_missing(env, monkeypatch, bad_first):
+    """覆核 #38 指正 5：一個來源還沒有列（NotYet）、另一個來源故障：過期限是 missing（保留警示），不是 no_session。"""
+    from pool.util import SourceError
+    src, go, root = env
+
+    def bad(*a, **k):
+        raise SourceError("連線失敗")
+    monkeypatch.setattr(taifex if bad_first else finmind, "_csv" if bad_first else "_rows", bad)
+    out = go("2026-12-16T09:30:00")
+    assert out["items"]["tx_night"]["status"] == "missing"
+    assert "tx_night" in out["health"]["bad"] and out["health"]["alert"] is True
 
 
 def test_fallback_gate_not_a_gap(env, monkeypatch):
@@ -141,3 +187,23 @@ def test_fallback_gate_not_a_gap(env, monkeypatch):
     d["items"]["tx_night"]["status"] = "missing"
     p.write_text(json.dumps(d), "utf-8")
     assert fallback_gate.incomplete(pathlib.Path(root), now) == ["tx_night"]
+
+
+
+def test_fallback_gate_no_session_only_for_night_group(env, monkeypatch):
+    """覆核 #38 指正 3：非夜盤項目的 no_session 仍算缺口。"""
+    import pathlib
+    from tools import fallback_gate
+    src, go, root = env
+    cat = dg.load_catalog()
+    cat = {**cat, "items": {"tx_night": cat["items"]["tx_night"], "vix": cat["items"]["vix"]}}
+    monkeypatch.setattr(dg, "load_catalog", lambda path=None: cat)
+    go("2026-12-16T09:30:00")
+    (root / "series").mkdir(exist_ok=True)
+    (root / "series" / "tw_calendar.csv").write_text("date\n" + "".join(f"{d}\n" for d in DAYS), "utf-8")
+    p = root / "latest" / "digest.json"
+    d = json.loads(p.read_text("utf-8"))
+    d["items"]["vix"] = {"status": "no_session", "asof": "2026-12-16"}
+    p.write_text(json.dumps(d), "utf-8")
+    now = dt.datetime(2026, 12, 16, 15, 40, tzinfo=cal_mod.TZ)
+    assert fallback_gate.incomplete(pathlib.Path(root), now) == ["vix"]

@@ -71,19 +71,28 @@ def test_after_deadline_us_holiday_uses_latest_common_date():
     assert asof == dt.date(2026, 12, 10) and "_missing_ids" not in v
 
 
-def test_resolve_moves_missing_ids_to_item_level():
-    cfg = dg.load_catalog()["items"]["us_index"]
-    last = {"^GSPC": X, "^IXIC": X, "^DJI": X, "^SOX": "2026-12-10"}
-    e = dg.resolve("us_index", cfg, _ctx(last, AFTER), "official_first")
-    assert e["status"] == "ok" and e["asof"] == X and e["missing_ids"] == ["^SOX"]
-    assert "_missing_ids" not in e["v"] and "^SOX" not in e["v"]
-    e2 = dg.resolve("us_index", cfg, _ctx(last, BEFORE), "official_first")
+STK = ["NVDA", "TSM", "AMD", "AVGO", "MU"]
+
+
+@pytest.mark.parametrize("item,ids", [("us_index", IDX), ("us_stock", STK)])
+def test_resolve_moves_missing_ids_to_item_level(item, ids):
+    """resolve 走實際 catalog 與 validate.check：兩個項目都把 missing_ids 移到項目層（覆核 #37 低）。"""
+    cfg = dg.load_catalog()["items"][item]
+    lag = ids[-1]
+    last = {**{k: X for k in ids}, lag: "2026-12-10"}
+    e = dg.resolve(item, cfg, _ctx(last, AFTER), "official_first")
+    assert e["status"] == "ok" and e["asof"] == X and e["missing_ids"] == [lag]
+    assert "_missing_ids" not in e["v"] and lag not in e["v"] and all(e["v"][k]["date"] == X for k in ids[:-1])
+    e2 = dg.resolve(item, cfg, _ctx(last, BEFORE), "official_first")
     assert e2["status"] == "pending"
+    full = dg.resolve(item, cfg, _ctx({k: X for k in ids}, BEFORE), "official_first")
+    assert full["status"] == "ok" and "missing_ids" not in full
 
 
-def test_pool_read_brief_lists_missing_ids():
+@pytest.mark.parametrize("item,a,b", [("us_index", "^GSPC", "^SOX"), ("us_stock", "NVDA", "MU")])
+def test_pool_read_brief_lists_missing_ids(item, a, b):
     from tests.test_more import pool_read
-    e = {"status": "ok", "asof": X, "missing_ids": ["^SOX"], "v": {"^GSPC": {"close": 1.0, "chg_pct": 0.5, "date": X}}}
-    s = pool_read.brief("us_index", e)
-    assert "^GSPC=1.0(+0.5%)" in s and "缺：^SOX" in s
-    assert pool_read.brief("us_index", {**e, "missing_ids": None}) == "^GSPC=1.0(+0.5%)"
+    e = {"status": "ok", "asof": X, "missing_ids": [b], "v": {a: {"close": 1.0, "chg_pct": 0.5, "date": X}}}
+    s = pool_read.brief(item, e)
+    assert f"{a}=1.0(+0.5%)" in s and f"缺：{b}" in s
+    assert pool_read.brief(item, {**e, "missing_ids": None}) == f"{a}=1.0(+0.5%)"
