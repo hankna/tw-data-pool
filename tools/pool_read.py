@@ -462,6 +462,9 @@ def main(argv=None, http=None) -> int:
             # 夜盤歸屬日沒有開盤（資料池過期限後定案，DP-4）：照實交出，不讀穿、不算缺項，也不沿用別天的值
             out_items[name] = {**e, "via": "pool"}
             no_session.append(name)
+            if stale:
+                # 過期快照的結論沒有重新確認：來源若在期限後補齊、排程又中斷，這個未開盤可能已過時（覆核 #43 指正 1）
+                notes.append(f"{name} 未開盤（no_session）取自過期的資料池快照，尚未重新確認")
             continue
         ok = (not stale) and e and e.get("status") in DONE and e.get("asof") == tgt
         if ok:
