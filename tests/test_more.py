@@ -39,8 +39,9 @@ def test_expiry_rules():
 def test_pool_read_all_from_pool():
     out, d = build()
     f = tempfile.mktemp()
+    # 視角時間要晚於快照產生時間（07:15）；早於它的快照屬於資料年齡為負，拒用（DP-2）
     code = pool_read.main(["--profile", "chaodilu", "--date", "2026-11-21", "--out", f, "--data-dir", d,
-                           "--now", "2026-11-21T06:15:00"], http=FixtureHttp())
+                           "--now", "2026-11-21T07:50:00"], http=FixtureHttp())
     r = json.loads(Path(f).read_text("utf-8"))
     assert code == 0 and r["read"]["via_direct"] == [] and r["derived"]["rv20_annual_pct"] == 48.97
 
