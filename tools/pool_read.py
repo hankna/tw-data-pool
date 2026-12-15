@@ -6,6 +6,11 @@
 做法：讀 data 分支 latest/digest.json → 依 profile 檢查每個項目的資料日 → 不符、pending、missing 或整份過期
 就「讀穿」（匯入 pool/ 同一套程式直接抓，標 via: direct）。報告不寫入資料池。
 結束碼：0 全部來自資料池；1 部分讀穿補齊；2 仍有缺項；3 完全失敗（報告退回現行做法）。
+
+歷史重跑（報告日早於今天，DP-2，2026-12-15）：一律讀 daily/<資料日>/digest.json，逐項要求可用時間
+available_at 不晚於報告視角時間、而且不是 --date 補跑取得的值；沒有可用時間、時間太晚或是補跑的項目標
+「當時不可得」（status not_available_then），不讀穿直抓（直抓拿到的是今天的版本）。項目修訂過時，依可用時間
+取當時那一版（digest 項目的 prior）。當日執行的行為不變，只多一條：資料年齡為負的 latest 拒用。
 """
 from __future__ import annotations
 import argparse
@@ -43,6 +48,48 @@ def _prev_ok(e, tw_prev: str, fields=()):
                     and math.isfinite(e["v"][f]) for f in fields)):
         return e
     return None
+
+
+NA_THEN = "not_available_then"   # 歷史重跑時，報告視角時間當下資料池還沒有這一版值
+
+
+def _ts(s):
+    """可用時間字串 → 有時區的時間；沒有、格式不對或沒標時區都回 None（判為不可得）。"""
+    try:
+        t = dt.datetime.fromisoformat(s) if isinstance(s, str) and len(s) > 10 else None
+    except ValueError:
+        return None
+    return t if t and t.tzinfo else None
+
+
+def _avail_version(e, now: dt.datetime):
+    """歷史重跑：回傳 now 當下資料池讀得到的那一版（dict），讀不到回 None。
+    要求 available_at 不晚於 now、不是補跑取得；最新一版不行就往前找 prior 裡最晚一個合格的版本。"""
+    if not (isinstance(e, dict) and e.get("status") in DONE):
+        return None
+    vers = [e] + list(reversed([x for x in (e.get("prior") or []) if isinstance(x, dict)]))
+    for i, x in enumerate(vers):
+        t = _ts(x.get("available_at"))
+        if t is None or t > now or x.get("backfill"):
+            continue
+        if i == 0:
+            return {k: y for k, y in e.items() if k != "prior"}
+        out = {k: y for k, y in e.items() if k not in ("prior", "v", "src", "available_at", "backfill", "rev", "alt", "xcheck")}
+        out.update({k: x[k] for k in ("v", "src", "available_at", "backfill", "rev") if k in x})
+        out["note"] = f"歷史重跑取當時那一版（rev {x.get('rev', 0)}；之後修訂過）"
+        return out
+    return None
+
+
+def _na_reason(e, now: dt.datetime) -> str:
+    if not (isinstance(e, dict) and e.get("status") in DONE):
+        return "當時不可得：資料池當時沒有這個項目的完成值"
+    if e.get("backfill"):
+        return "當時不可得：這個值是事後用 --date 補跑取得的"
+    t = _ts(e.get("available_at"))
+    if t is None:
+        return "當時不可得：沒有可用時間（建置前的舊資料）"
+    return f"當時不可得：資料池到 {e['available_at']} 才取得這一版"
 
 
 def read_data_file(rel: str, data_dir: str | None):
@@ -273,19 +320,24 @@ def main(argv=None, http=None) -> int:
         return 3
     http = http or Http()
     rdate = parse_date(a.date)
+    wall = cal_mod.parse_now(a.now) if a.now else cal_mod.now_tw()
+    # 歷史重跑：沒帶 --now、報告日早於今天。當日執行（報告日＝今天）走原本的路；
+    # --now 是測試用的視角覆寫，照舊讀 latest（只多套用「資料年齡為負拒用」）
+    rerun = not a.now and rdate < wall.date()
     if a.now:
-        now = cal_mod.parse_now(a.now)
-    elif rdate == cal_mod.now_tw().date():
-        now = cal_mod.now_tw()
+        now = wall
+    elif rdate == wall.date():
+        now = wall
     else:
         hh, mm = prof["report"].split()[-1].split(":")
         now = dt.datetime.combine(rdate, dt.time(int(hh), int(mm)), cal_mod.TZ)
 
     digest, notes = None, []
-    try:
-        digest = json.loads(read_data_file("latest/digest.json", a.data_dir))
-    except Exception as e:  # noqa: BLE001
-        notes.append(f"讀不到資料池 digest：{str(e)[:60]}")
+    if not rerun:
+        try:
+            digest = json.loads(read_data_file("latest/digest.json", a.data_dir))
+        except Exception as e:  # noqa: BLE001
+            notes.append(f"讀不到資料池 digest：{str(e)[:60]}")
 
     # 交易日曆：先看資料池，再退回 FinMind
     days = []
@@ -302,10 +354,25 @@ def main(argv=None, http=None) -> int:
         print(f"完全失敗：無交易日曆（{str(e)[:60]}）")
         return 3
 
+    if rerun:
+        # 歷史重跑只讀當時資料日的逐日快照；latest 是今天的版本，不讀
+        try:
+            digest = json.loads(read_data_file(f"daily/{cal['tw_last']}/digest.json", a.data_dir))
+            if not isinstance(digest, dict):
+                raise ValueError("格式不符")
+        except Exception as e:  # noqa: BLE001
+            digest = None
+            notes.append(f"歷史重跑讀不到 daily/{cal['tw_last']}/digest.json（{str(e)[:40]}），全部項目標當時不可得")
+        notes.append(f"歷史重跑：只用 {now.isoformat(timespec='minutes')} 以前已入池的值，其餘標當時不可得，不讀穿")
+
     stale = digest is None
-    if digest:
+    if digest and not rerun:
         age = (now - dt.datetime.fromisoformat(digest["generated_at"])).total_seconds() / 3600
-        if age > STALE_HOURS:
+        if age < 0:
+            # 快照產生時間晚於報告時間：讀到的是之後才產生的快照，拒用（DP-2）
+            stale = True
+            notes.append(f"資料池快照產生時間晚於報告時間（資料年齡 {age:.1f} 小時），拒用")
+        elif age > STALE_HOURS:
             stale = True
             notes.append(f"資料池已過期（{age:.0f} 小時前產生）")
     ctx = Ctx(http=http, cal=cal, now=now, days=days, series=_SeriesReader(a.data_dir))
@@ -314,10 +381,36 @@ def main(argv=None, http=None) -> int:
     # 缺了另列 optional_missing，不算進缺項與結束碼，報告端不必另外補抓（2026-12-08 判決層第 2 版）
     optional = set(prof.get("optional", []))
     opt_direct, opt_missing = [], []
+    na_then = []
     for name in prof["need"]:
         cfg = cat["items"][name]
         tgt = dg._target(cfg["group"], cal)
         e = (digest or {}).get("items", {}).get(name)
+        if rerun:
+            got = _avail_version(e, now) if isinstance(e, dict) and e.get("asof") == tgt else None
+            if got is None and name in prof.get("allow_prev", []):
+                pe = _avail_version(e, now) if isinstance(e, dict) else None
+                prev = _prev_ok(pe, cal["tw_prev"], cfg.get("fields", {}))
+                if prev is None:
+                    try:
+                        pd = json.loads(read_data_file(f"daily/{cal['tw_prev']}/digest.json", a.data_dir).decode("utf-8"))
+                        pe = _avail_version(pd.get("items", {}).get(name) if isinstance(pd, dict) else None, now)
+                        prev = _prev_ok(pe, cal["tw_prev"], cfg.get("fields", {}))
+                    except Exception:  # noqa: BLE001
+                        prev = None
+                if prev:
+                    out_items[name] = {**prev, "via": "pool", "note": "資料日早於目標日（此項目允許前一日）"}
+                    used_prev.append(name)
+                    continue
+            if got is not None:
+                out_items[name] = {**got, "via": "pool"}
+                ctx.items[name] = got
+                continue
+            why = _na_reason(e if isinstance(e, dict) and e.get("asof") == tgt else None, now)
+            out_items[name] = {"status": NA_THEN, "asof": None, "via": "none", "notes": [why]}
+            na_then.append(name)
+            (opt_missing if name in optional else missing).append(name)
+            continue
         ok = (not stale) and e and e.get("status") in DONE and e.get("asof") == tgt
         if ok:
             out_items[name] = {**e, "via": "pool"}
@@ -369,6 +462,7 @@ def main(argv=None, http=None) -> int:
             opt_in_window.append(name)
 
     for e in out_items.values():
+        e.pop("prior", None)                 # 修訂前的版本只供歷史重跑挑選，不放進輸出
         if e.get("src"):
             e["src_zh"] = src_zh(e["src"])
 
@@ -401,7 +495,8 @@ def main(argv=None, http=None) -> int:
     try:
         import csv, io
         series = [r for r in csv.DictReader(io.StringIO(read_data_file("series/taiex_daily.csv", a.data_dir).decode("utf-8")))
-                  if r["date"] <= cal["tw_last"]]
+                  if r["date"] < cal["tw_last"] or (r["date"] == cal["tw_last"] and not rerun)]
+        # 歷史重跑時資料日當天的 K 棒只取當時入池的 taiex 項目（下面補進），不讀序列裡事後才寫入的值
         hist = [[r["date"], *(float(r[k]) if r[k] else None for k in ("open", "high", "low", "close"))] for r in series][-60:]
     except Exception:  # noqa: BLE001
         notes.append("讀不到加權指數歷史序列")
@@ -412,8 +507,10 @@ def main(argv=None, http=None) -> int:
         v, d0 = tx["v"], tx["asof"]
         hist = ([h for h in hist if h[0] != d0] + [[d0, v.get("open"), v.get("high"), v.get("low"), v.get("close")]])[-60:]
         series = [r for r in series if r["date"] != d0] + [{"date": d0, "close": v.get("close")}]
-    ex = 3 if (digest is None and not via_direct) else 2 if missing else 1 if via_direct else 0
-    derived = (digest or {}).get("derived") if (digest and tx.get("via") == "pool" and not stale) else None
+    # 歷史重跑讀不到逐日快照不算完全失敗：結束碼 3 會讓報告退回外部抓取，拿到的是今天的版本
+    ex = 3 if (digest is None and not via_direct and not rerun) else 2 if missing else 1 if via_direct else 0
+    # 歷史重跑不沿用快照的衍生值（可能算自之後才入池的 VIX 等），改用當時可得的項目在本機算
+    derived = (digest or {}).get("derived") if (digest and tx.get("via") == "pool" and not stale and not rerun) else None
     if derived and ((derived.get("closes_7") or [[None]])[-1][0] != tx.get("asof")):
         derived = None   # 資料池的衍生值算自別的資料日（例如當日加權仍缺），不沿用
     derived_via = "pool" if derived else None
@@ -440,7 +537,14 @@ def main(argv=None, http=None) -> int:
             vx["suspect"] = True                     # 項目照樣提供，但標明不可直接引用
         if derived and derived.get("sigma1_vix_pts") is not None:
             derived = {**derived, "sigma1_vix_pts": None}   # 用異常 VIX 推的一日 1σ 不提供，報告改用 sigma1_rv_pts
-    health = dict((digest or {}).get("health") or {"alert": False, "notes": []})
+    base = digest
+    if rerun and digest:
+        try:   # 歷史重跑：快照產生在報告時間之後，它的健康狀態不是當時的狀態，不沿用
+            if dt.datetime.fromisoformat(digest["generated_at"]) > now:
+                base = None
+        except (KeyError, TypeError, ValueError):
+            base = None
+    health = dict((base or {}).get("health") or {"alert": False, "notes": []})
     if "bad" in health:
         # 資料健康（缺漏、衝突）照沿用；digest 裡的時鐘延遲可能是幾小時前的事件，改由 run_log 時間窗重新判斷
         health["alert"] = bool(health["bad"])
@@ -471,7 +575,8 @@ def main(argv=None, http=None) -> int:
         "read": {"exit": ex, "via_direct": via_direct, "missing": missing, "late": late, "late_filled": late_filled,
                  "optional_direct": opt_direct, "optional_missing": opt_missing,
                  "optional_failed_in_window": opt_in_window, "optional_window_unknown": opt_unknown,
-                 "optional_reasons": opt_reason, "notes": notes},
+                 "optional_reasons": opt_reason, "notes": notes,
+                 **({"rerun": True, "not_available_then": na_then} if rerun else {})},
     }
     Path(a.out).write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", "utf-8")
 
@@ -493,6 +598,8 @@ def main(argv=None, http=None) -> int:
         print("讀穿補齊：" + "、".join(via_direct))
     if missing:
         print("缺：" + "、".join(missing))
+    if na_then:
+        print("歷史重跑當時不可得（不讀穿）：" + "、".join(na_then))
     if opt_in_window:
         print("選用項目在取價時窗內取得失敗（報告會自動標缺項，不得手動補價）：" +
               "、".join(f"{n}（{opt_reason[n][:80]}）" for n in opt_in_window))

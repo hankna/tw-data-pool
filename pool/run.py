@@ -21,6 +21,7 @@ from .util import iso, parse_date
 DONE = ("ok", "conflict")
 TIMEOUT_H = 4   # 過預計公布時間 4 小時仍未公布，由 pending 改標 missing（會觸發警示）
 CLOCK_LATE_MIN = 30   # 時鐘觸發的執行晚於時段這麼多分鐘，health 標警示
+PRIOR_KEEP = 5        # digest 項目保留同一資料日的前幾版值（修訂前），供歷史重跑取當時那一版
 
 
 def load_days(http, store: Store, today: dt.date, refresh: bool = False, notes: list | None = None):
@@ -296,8 +297,13 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                     e["available_at"] = seen
                     if backfill:
                         e["backfill"] = True
+                    if done and prev.get("available_at"):
+                        # 同一資料日的前幾版留在 prior（最多 PRIOR_KEEP 版）：歷史重跑依可用時間取「當時那一版」（DP-2）。
+                        # 建置前沒有可用時間的舊版不留（回放用不到）
+                        old_v = {k: prev[k] for k in ("v", "src", "available_at", "backfill", "rev") if k in prev}
+                        e["prior"] = (list(prev.get("prior") or []) + [old_v])[-PRIOR_KEEP:]
                 else:
-                    for k in ("available_at", "backfill"):
+                    for k in ("available_at", "backfill", "prior"):
                         if k in prev:
                             e[k] = prev[k]
         if e["status"] not in DONE and prev and prev.get("status") in DONE and prev.get("asof") != tgt:
