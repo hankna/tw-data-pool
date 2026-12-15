@@ -254,17 +254,73 @@ def test_digest_aligned_with_availability_when_digest_lost(tmp_path, monkeypatch
     assert "_obs" not in d["items"]["tpex"]
 
 
-def test_only_values_fetched_this_run_are_submitted(tmp_path, monkeypatch):
-    """指正 2：沿用前一輪的項目不重送 availability（只送本輪首次取得或修訂的值）。"""
+def test_reused_items_submitted_but_deduped_and_retry_after_failed_write(tmp_path, monkeypatch):
+    """第 2 輪覆核 #41 指正 2：沿用前一輪的項目也送（前一輪寫入失敗時下一輪補上），同值不新增列。"""
     st = Store(tmp_path)
     clk = _Clock("2026-11-21T07:20:00+08:00")
-    runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
-    calls = []
     real = Store.append_availability
 
-    def spy(self, rows, **kw):
-        calls.append(list(rows))
-        return real(self, rows, **kw)
-    monkeypatch.setattr(Store, "append_availability", spy)
-    runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)          # 全部沿用
-    assert calls == []
+    def boom(self, rows, **kw):
+        raise OSError("磁碟寫入失敗")
+    monkeypatch.setattr(Store, "append_availability", boom)
+    out = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
+    assert any(x["series"] == "availability" for x in out["health"]["series_errors"])
+    assert st.rows("availability") == []
+    monkeypatch.setattr(Store, "append_availability", real)
+    out2 = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)     # 全部沿用，但補寫進 availability
+    rows = st.rows("availability")
+    assert {(r["item"], r["seen_at"]) for r in rows} == {(n, e["available_at"]) for n, e in out2["items"].items()
+                                                         if e.get("available_at")}
+    n = len(rows)
+    runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
+    assert len(st.rows("availability")) == n
+
+
+def test_stale_observation_digest_keeps_own_time(tmp_path):
+    """第 2 輪覆核 #41 指正 1：觀測被當成過時擋下時（最新一版是別的值），digest 保留這個值自己的時間，
+    不拿別的值的時間配它。"""
+    from pool.run import update_series
+    st = Store(tmp_path)
+    st.append_availability([_row(date="2026-11-20", item="tpex", seen="2026-11-21T09:00:00+08:00", v={"close": 2.0})],
+                           today=TODAY)
+    e = {"status": "ok", "asof": "2026-11-20", "src": "TPEx:x", "v": {"close": 1.0}, "available_at": "2026-11-21T08:00:00+08:00"}
+    update_series(st, {"tpex": e}, {}, "x", wall_iso="2026-11-21T10:00:00+08:00")
+    assert e["available_at"] == "2026-11-21T08:00:00+08:00"
+    assert len(st.rows("availability")) == 1
+
+
+def test_hash_exact_beyond_decimal_context_and_float_int_equal():
+    """第 2 輪覆核 #41 指正 3：10**30 與 10**30+1 不同；2**60 與 float(2**60) 相同。指正 5：陣列與數字標記不碰撞。"""
+    assert value_sha256({"a": 10 ** 30}) != value_sha256({"a": 10 ** 30 + 1})
+    assert value_sha256({"a": 2 ** 60}) == value_sha256({"a": float(2 ** 60)})
+    assert value_sha256({"a": 1}) != value_sha256({"a": ["#n", "1"]})
+    assert value_sha256({"a": [1, 2]}) != value_sha256({"a": ["#n", "1"]})
+    assert value_sha256({"a": 0.1}) == value_sha256({"a": 0.1}) and value_sha256({"a": 0.1}) != value_sha256({"a": 0.10000000000000002})
+
+
+def test_rows_hashed_by_older_encoding_are_same_value(tmp_path):
+    """第 2 輪覆核 #41 指正 4：DP-1 上線當天以舊版編碼寫入的雜湊，同值補跑不得新增版本。"""
+    from pool.store import _canon_v1, _canon_v2, _sha
+    st = Store(tmp_path)
+    v = {"close": 23456, "chg": -12.5, "list": [1, 2]}
+    for i, f in enumerate((_canon_v1, _canon_v2)):
+        d = f"2026-12-1{i}"
+        st.append_availability([{"date": d, "item": "taiex", "seen_at": f"{d}T14:31:00+08:00", "src": "x",
+                                 "value_sha256": _sha(f(v))}], today=TODAY)
+        from pool.store import legacy_value_sha256s
+        add = st.append_availability([{"date": d, "item": "taiex", "seen_at": "2026-12-15T10:00:00+08:00", "src": "x",
+                                       "value_sha256": value_sha256(v), "backfill": True,
+                                       "_alt_hashes": legacy_value_sha256s(v)}], today=TODAY)
+        assert add == []
+    assert len(st.rows("availability")) == 2
+
+
+def test_main_file_repaired_from_archive(tmp_path):
+    """第 2 輪覆核 #41 指正 6：主檔落後封存時，寫回主檔聯集封存（保留期限內），版本完整。"""
+    st = Store(tmp_path)
+    st.append_availability([_row(seen="2026-12-14T14:31:00+08:00")], today=TODAY)
+    main_before = (tmp_path / "series" / "availability.csv").read_text("utf-8")
+    st.append_availability([_row(seen="2026-12-15T05:12:00+08:00", v={"close": 2.0})], today=TODAY)
+    (tmp_path / "series" / "availability.csv").write_text(main_before, "utf-8")
+    st.append_availability([_row(seen="2026-12-15T06:00:00+08:00", v={"close": 2.0})], today=TODAY)   # 同值重試
+    assert [r["rev"] for r in st.rows("availability")] == ["0", "1"]

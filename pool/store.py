@@ -10,7 +10,7 @@ import os
 import re
 import stat
 import tempfile
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 from .optstruct import SERIES_COLS as _OPT_COLS
 
@@ -47,18 +47,24 @@ _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def _num_text(x) -> str:
-    """數字的精確正規化：整數與同值浮點相同（23456＝23456.0），0 與 -0.0 相同，大整數不經浮點、不會碰撞。"""
-    if isinstance(x, float) and not math.isfinite(x):
-        return str(x)
-    d = Decimal(x) if isinstance(x, int) else Decimal(repr(x))
-    if d == 0:
-        return "0"
-    return format(d.normalize(), "f")
+    """數字的精確正規化（不受 decimal context 精度影響）：整數與整數值浮點一律 str(int)（23456＝23456.0、
+    2**60＝float(2**60)），0 與 -0.0 相同，大整數不碰撞；其他浮點用 repr 轉 Decimal 後在足夠精度下去掉尾端 0。
+    （2026-12-15 第 2 輪覆核 #41 指正 3）"""
+    if isinstance(x, float):
+        if not math.isfinite(x):
+            return str(x)
+        if x.is_integer():
+            return str(int(x))
+        with localcontext() as ctx:
+            ctx.prec = 60
+            return format(Decimal(repr(x)).normalize(), "f")
+    return str(int(x))
 
 
 def _canon(v):
-    """雜湊前的正規化。數字標成 ["#n", 精確文字]，和字串分開（數字 1 與字串 "1" 雜湊不同）；dict 依鍵排序。
-    digest 判斷修訂用 Python 的 ==（1 == 1.0、0 == -0.0），這裡的規則與它一致（2026-12-15 覆核 #35 指正 5）。"""
+    """雜湊前的正規化，每種型別各有標記、彼此不會碰撞：數字 ["#n", 精確文字]、陣列 ["#l", [...]]、其他 ["#s", 文字]；
+    字串、布林、None 原樣，dict 依鍵排序（第 2 輪覆核 #41 指正 5：原本數字 1 與陣列 ["#n","1"] 編碼相同）。
+    digest 判斷修訂用 Python 的 ==（1 == 1.0、0 == -0.0），這裡的規則與它一致。"""
     if isinstance(v, bool) or v is None or isinstance(v, str):
         return v
     if isinstance(v, (int, float)):
@@ -66,14 +72,59 @@ def _canon(v):
     if isinstance(v, dict):
         return {str(k): _canon(x) for k, x in v.items()}
     if isinstance(v, (list, tuple)):
-        return [_canon(x) for x in v]
+        return ["#l", [_canon(x) for x in v]]
     return ["#s", str(v)]
+
+
+def _canon_v1(v):
+    """DP-1（#35）上線當天用過的第一版正規化（數字一律轉浮點 repr）。只用來比對那段時間寫進 availability 的雜湊，
+    避免同值因為編碼換版而被當成修訂（第 2 輪覆核 #41 指正 4）。"""
+    if isinstance(v, bool) or v is None or isinstance(v, str):
+        return v
+    if isinstance(v, (int, float)):
+        f = float(v)
+        return repr(f) if math.isfinite(f) else str(f)
+    if isinstance(v, dict):
+        return {str(k): _canon_v1(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_canon_v1(x) for x in v]
+    return str(v)
+
+
+def _canon_v2(v):
+    """#41 第一輪修正用過的第二版正規化（數字 ["#n", ...]，陣列沒有標記）。用途同 _canon_v1。"""
+    if isinstance(v, bool) or v is None or isinstance(v, str):
+        return v
+    if isinstance(v, (int, float)):
+        if isinstance(v, float) and not math.isfinite(v):
+            return ["#n", str(v)]
+        d = Decimal(v) if isinstance(v, int) else Decimal(repr(v))
+        return ["#n", "0" if d == 0 else format(d.normalize(), "f")]
+    if isinstance(v, dict):
+        return {str(k): _canon_v2(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_canon_v2(x) for x in v]
+    return ["#s", str(v)]
+
+
+def _sha(obj) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def legacy_value_sha256s(v) -> list:
+    """同一個值在舊版編碼下的雜湊（v1、v2），版本比對時視為同值。"""
+    out = []
+    for f in (_canon_v1, _canon_v2):
+        try:
+            out.append(_sha(f(v)))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
 
 
 def value_sha256(v) -> str:
     """項目值的正規化 sha256（availability 判斷「值有沒有變」用；整數與同值浮點視為相同）。"""
-    raw = json.dumps(_canon(v), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return _sha(_canon(v))
 
 
 def _avail_norm(r: dict) -> dict:
@@ -255,16 +306,18 @@ class Store:
             latest[k] = r                                    # 依 rev 排序，最後一個就是最新一版
             first.setdefault(k, r.get("first_ok_at") or r.get("seen_at") or "")
         added = []
-        for n in new_rows:
-            n = {c: ("" if n.get(c) is None else str(n.get(c))) for c in cols}
+        alts: dict = {}
+        for raw in new_rows:
+            n = {c: ("" if raw.get(c) is None else str(raw.get(c))) for c in cols}
+            alts[id(n)] = tuple(raw.get("_alt_hashes") or ())
             if not n["date"] or not n["item"] or not n["seen_at"] or not n["value_sha256"]:
                 raise ValueError(f"availability 新列缺欄位：{n}")
             n["backfill"] = "true" if n["backfill"] in ("true", "True", "1") else "false"
             k = (n["date"], n["item"])
             last = latest.get(k)
             if last is not None:
-                if last["value_sha256"] == n["value_sha256"]:
-                    continue                                   # 值沒變：不新增版本，也不改既有列
+                if last["value_sha256"] in {n["value_sha256"], *alts.get(id(n), ())}:
+                    continue                                   # 值沒變（含舊版編碼的同值）：不新增版本，也不改既有列
                 if not last["value_sha256"] and n["backfill"] == "true":
                     continue                                   # 舊列＋補跑：分不出是否修訂，保留舊列
                 if last["seen_at"] and n["seen_at"] < last["seen_at"]:
@@ -277,7 +330,9 @@ class Store:
             for n in new_rows:
                 k = (str(n.get("date")), str(n.get("item")))
                 effective[k] = latest[k]
-        allrows = sorted(cur + added, key=_avail_key)
+        # 主檔寫回時聯集主檔、封存（已讀的年份）與新增列：主檔曾落後封存時（封存先寫、主檔沒寫成）一併補齊
+        # （第 2 輪覆核 #41 指正 6）
+        allrows = sorted({_avail_key(r): r for r in known + added}.values(), key=_avail_key)
         self._archive_availability(allrows)
         today = today or dt.date.today()
         cutoff = (today - dt.timedelta(days=KEEP_AVAIL_DAYS)).isoformat()

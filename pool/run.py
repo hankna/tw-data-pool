@@ -15,7 +15,7 @@ from .derive import derive
 from .optstruct import series_row as _opt_row
 from .http import Http
 from .sources import Ctx
-from .store import Store, value_sha256
+from .store import Store, legacy_value_sha256s, value_sha256
 from .util import iso, parse_date
 
 DONE = ("ok", "conflict")
@@ -217,17 +217,18 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
             _fail("tx_final", ex)
     if (e := g("opt_struct")):
         store.upsert("opt_struct", [_opt_row(e["asof"], e["v"])])
-    # 逐項可用時間（DP-1）：每個帶 available_at 的完成項目都送一列，值沒變的由 append_availability 略過，
-    # 首次取得與事後修訂才新增版本列。available_at 是 run() 在該項目抓取完成當下記的實際時鐘時間；
-    # 建置前取得、沒有 available_at 的舊項目不送（沒有真實取得時間）。now_iso 不再用於可用時間：
-    # 它是該輪開跑時間，--date 補跑時還是該日 18:00 的視角時間。
-    # 只送本輪實際取得（首次或修訂）的值：沿用前一輪的項目不重送，免得舊 digest 的值被當成新觀測（覆核 #35 指正 2）。
-    # 寫入後把 digest 的 available_at／backfill 對齊 availability 實際的最新一版：digest 留存已清掉時，
-    # 補跑取得同一個值不會新增版本，digest 也要沿用原本的取得時間與標記（指正 3）
-    obs = {n: e for n, e in items.items()
-           if e.get("_obs") and e.get("status") in DONE and e.get("asof") and e.get("available_at")}
+    # 逐項可用時間（DP-1）：每個帶 available_at 的完成項目都送一列（本輪取得的與沿用前一輪的都送），由 append_availability
+    # 判斷：同值略過、過時觀測（seen_at 早於最新一版）略過、舊列＋補跑略過，其餘新增版本。沿用的項目也送，前一輪
+    # availability 寫入失敗時下一輪才會補上（2026-12-15 第 2 輪覆核 #41 指正 2）；沿用項目的 seen_at 是它自己的
+    # 取得時間，比最新一版舊就被擋下，不會把舊值排到新版後面（第 1 輪指正 2）。now_iso 不用於可用時間。
+    # 寫入後對齊 digest：availability 的最新一版和這個值相同（雜湊相同）時，digest 沿用那一版的取得時間與補跑標記
+    # （digest 留存清掉後補跑同值，第 1 輪指正 3）；最新一版是舊列（沒有雜湊）時 digest 不給可用時間；
+    # 最新一版是別的值（這個觀測被當成過時擋下）時，digest 保留這個值自己的時間，不拿別的值的時間配它（第 2 輪指正 1）
+    obs = {n: e for n, e in items.items() if e.get("status") in DONE and e.get("asof") and e.get("available_at")}
+    hashes = {n: value_sha256(e.get("v")) for n, e in obs.items()}
     avail = [{"date": e["asof"], "item": n, "seen_at": e["available_at"], "pub_at": e.get("pub_at") or "",
-              "src": e.get("src", ""), "value_sha256": value_sha256(e.get("v")), "backfill": bool(e.get("backfill"))}
+              "src": e.get("src", ""), "value_sha256": hashes[n], "backfill": bool(e.get("backfill")),
+              "_alt_hashes": legacy_value_sha256s(e.get("v"))}
              for n, e in obs.items()]
     if avail:
         try:
@@ -238,14 +239,15 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
                 r = eff.get((e["asof"], n))
                 if r is None:
                     continue
-                if r.get("seen_at"):
-                    e["available_at"] = r["seen_at"]
-                else:
+                if not r.get("value_sha256"):
                     e.pop("available_at", None)        # 舊列沒有真實取得時間：digest 也不給可用時間（回放判為當時不可得）
-                if r.get("backfill") == "true":
-                    e["backfill"] = True
-                else:
                     e.pop("backfill", None)
+                elif r["value_sha256"] in {hashes[n], *legacy_value_sha256s(e.get("v"))}:
+                    e["available_at"] = r["seen_at"]
+                    if r.get("backfill") == "true":
+                        e["backfill"] = True
+                    else:
+                        e.pop("backfill", None)
         except Exception as ex:  # noqa: BLE001
             _fail("availability", ex)
     return errs
@@ -323,7 +325,6 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
                 # 可用時間綁在「這一版值」上：首次取得與修訂記本次抓取完成的實際時鐘；值沒變沿用前一版的時間與補跑標記
                 if changed:
                     e["available_at"] = seen
-                    e["_obs"] = True               # 本輪實際取得的新值（只有這些送 availability，寫完即移除）
                     if backfill:
                         e["backfill"] = True
                     if done and prev.get("available_at"):
@@ -379,7 +380,6 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     filled = sum(1 for e in items.values() if e.get("fresh"))
     for e in items.values():
         e.pop("fresh", None)
-        e.pop("_obs", None)
     bad = [n for n, e in items.items() if cat["items"][n].get("key") and e["status"] in ("missing", "conflict")]
     delay = ""
     if scheduled_for:
