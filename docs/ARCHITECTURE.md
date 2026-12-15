@@ -128,7 +128,8 @@ series/margin_daily.csv                 date,balance_bn,short_balance
 series/opt_struct.csv                   選擇權籌碼與波動結構每日一列（影子期帳本，欄位見 pool/optstruct.py 的 SERIES_COLS）
 series/tw_calendar.csv                  date（交易日；每週更新；12/12 起往前抓 130 個日曆日，池要求最早日早於今天 95 天，供八成圖卡的 61 個交易日檢查）
 series/tx_night_close.csv               date（夜盤開始日＝資料日）,trading_date（夜盤歸屬日，必須是資料日的下一個交易日）,contract,day_close,px（05:00 夜盤收盤）,ref；同契約時 day_close＝tx_day 收盤（ref=close）；每月結算日早上契約不同月時 day_close＝夜盤收盤−漲跌，即夜盤契約自己的前一日結算價（ref=settle）。八成圖卡早上版用（2026-12-12 新增）
-series/availability.csv                 date,item,first_ok_at,src（最近 60 天）
+series/availability.csv                 date,item,rev,seen_at,pub_at,src,value_sha256,backfill,first_ok_at（最近 60 天；只增不改的版本列，見第 8.1 節）
+series/availability_YYYY.csv            同上欄位，依資料日年份封存、不刪（約 0.7 MB／年）
 logs/backfill.json                      最近一次歷史回補的日期與結果（同一天只試一次）
 logs/run_log.csv                        run_at,trigger,scheduled_for,delay_min,filled,pending,missing,conflict,seconds,note
 logs/health.json                        每週產生：各項目公布時間分布、排程延遲分布、建議調整
@@ -148,7 +149,7 @@ logs/health.json                        每週產生：各項目公布時間分�
 | 17:32 | 一～五 | 前面漏掉的全部補齊 | 盤後總覽 18:23 |
 | 21:22、21:52 | 一～五 | 融資融券 | 紅隊、逐日研判 |
 
-- 各項目的預計公布時間是初估。每次首次取得的時間寫進 `series/availability.csv`，每週日的維護工作算出各項目第 90 百分位的公布時間與排程延遲，寫進 `logs/health.json` 並列出建議的時點調整。調整由人（或 Claude）改 `catalog.json`，程式不自動改排程。
+- 各項目的預計公布時間是初估。每次取得的時間寫進 `series/availability.csv`（第一版 rev 0、不含補跑），每週日的維護工作算出各項目第 90 百分位的公布時間與排程延遲，寫進 `logs/health.json` 並列出建議的時點調整。調整由人（或 Claude）改 `catalog.json`，程式不自動改排程。
 - 05:12 與 06:02 離報告很近，排程延遲時趕不上屬於預期內；報告端的讀穿機制補這個缺口。
 - 交易日判斷用 `series/tw_calendar.csv`（來源 FinMind TaiwanStockTradingDate，每週更新）。非交易日執行時只寫一列紀錄。
 - 手動補抓：dispatch `pool.yml`，可帶 `date`、`items`、`force`。
@@ -202,13 +203,29 @@ logs/health.json                        每週產生：各項目公布時間分�
 |---|---|
 | `daily/` | 留最近 5 份（依份數，長假不會被清空） |
 | `series/` | 只追加；每年 1 月把前一年搬到 `series/archive/YYYY/` |
-| `availability.csv` | 留 60 天 |
+| `availability.csv` | 留 60 天；`availability_YYYY.csv` 年度封存不刪 |
 | `run_log.csv` | 留 300 列（約 6 週） |
 | data 分支歷史 | 每週日 03:17 壓成單一 commit 後強制推送；平日保留歷史當作一週內的復原點 |
 | 分支 | 只留 `main` 與 `data`；功能分支合併後刪除 |
 | 一次性檔案 | 實測用的 `probe.yml` 與結果已刪，結論留在本文件第 2 節 |
 
 所有會寫 data 分支的 workflow 共用 `concurrency: data-branch`，不取消進行中的工作。
+
+### 8.1 逐項可用時間（2026-12-15，#23 第 1 項 DP-1）
+
+回放要回答「當時這套系統讀不讀得到」，所以可用時間取本池第一次成功取得該值的實際時鐘時間，不用該輪開跑時間，也不用 `--date` 的視角時間。
+
+| 欄位 | 內容 |
+|---|---|
+| `seen_at` | 這一版值抓取完成當下的實際時鐘時間（＝可用時間） |
+| `pub_at` | 來源自己標的時間，有才填，只供參考（目前沒有來源提供） |
+| `rev`、`value_sha256` | 同一資料日、同一項目的值變了就新增一列版本（rev 加一），不覆蓋舊列；值的雜湊把整數與同值浮點視為相同 |
+| `backfill` | 用 `--date` 補跑取得的值標 `true`（證據級別 L1） |
+| `first_ok_at` | 相容欄：建置前的舊列只有它（沒有真實取得時間，L1）；新列填這個鍵第一次取得的時間，供只認這一欄的讀取端（tw-index-forecast `verdict_compare.load_avail`） |
+
+- `digest.json` 每個完成項目加 `available_at`（首次取得與修訂時更新；值沒變沿用前一版）；`--date` 補跑取得的另加 `backfill: true`。
+- 同值重寫、補跑取得同一個值都不新增版本、不改既有列；主檔留 60 天，寫入前先把所有列併進 `availability_YYYY.csv`（以 date＋item＋rev 為鍵聯集）。補跑超過 60 天前的日子時，rev 接在年度封存的最新一版之後。
+- 每週維護算公布時間分布時只看第一版、不含補跑。
 
 ## 9. 用量
 

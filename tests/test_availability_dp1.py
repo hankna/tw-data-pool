@@ -1,0 +1,184 @@
+"""DP-1（#23 第 1 項，2026-12-15）：availability 只增不改的版本列、年度封存、digest 每項加 available_at。
+
+驗收：補跑不改既有列；值變更會新增版本。"""
+import csv
+import datetime as dt
+import json
+
+from pool import calendar as cal_mod, run as runmod
+from pool.store import Store, value_sha256, SERIES
+from tests.fixture_http import FixtureHttp
+
+NOW = cal_mod.parse_now("2026-11-21T07:15:00")
+TODAY = dt.date(2026, 12, 15)
+
+
+def _row(date="2026-12-14", item="taiex", seen="2026-12-14T14:31:05+08:00", v=None, backfill=False, src="TWSE:x"):
+    return {"date": date, "item": item, "seen_at": seen, "src": src,
+            "value_sha256": value_sha256(v if v is not None else {"close": 1.0}), "backfill": backfill}
+
+
+def _read(p):
+    with open(p, encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_columns_match_design():
+    assert SERIES["availability"][:8] == ["date", "item", "rev", "seen_at", "pub_at", "src", "value_sha256", "backfill"]
+
+
+def test_same_value_rewrite_and_backfill_do_not_touch_existing_rows(tmp_path):
+    st = Store(tmp_path)
+    assert len(st.append_availability([_row()], today=TODAY)) == 1
+    before = (tmp_path / "series" / "availability.csv").read_text("utf-8")
+    # 同值重寫（整數與同值浮點）、隔天用 --date 補跑取得同一個值：都不新增、不改既有列
+    assert st.append_availability([_row(seen="2026-12-15T05:12:00+08:00", v={"close": 1})], today=TODAY) == []
+    assert st.append_availability([_row(seen="2026-12-16T10:00:00+08:00", backfill=True)], today=TODAY) == []
+    assert (tmp_path / "series" / "availability.csv").read_text("utf-8") == before
+    r = st.rows("availability")[0]
+    assert (r["rev"], r["seen_at"], r["backfill"], r["first_ok_at"]) == ("0", "2026-12-14T14:31:05+08:00", "false",
+                                                                          "2026-12-14T14:31:05+08:00")
+
+
+def test_value_change_appends_new_revision(tmp_path):
+    st = Store(tmp_path)
+    st.append_availability([_row()], today=TODAY)
+    add = st.append_availability([_row(seen="2026-12-15T05:12:30+08:00", v={"close": 2.0})], today=TODAY)
+    assert [x["rev"] for x in add] == ["1"]
+    rows = st.rows("availability")
+    assert [(r["rev"], r["seen_at"]) for r in rows] == [("0", "2026-12-14T14:31:05+08:00"), ("1", "2026-12-15T05:12:30+08:00")]
+    assert rows[0]["value_sha256"] == value_sha256({"close": 1.0})        # 舊版原樣保留
+    assert rows[1]["first_ok_at"] == "2026-12-14T14:31:05+08:00"          # 相容欄記這個鍵第一次取得的時間
+    # 值改回原值也是新的一版（最新一版變了）
+    assert [x["rev"] for x in st.append_availability([_row(seen="2026-12-15T06:00:00+08:00")], today=TODAY)] == ["2"]
+
+
+def test_backfill_flag_and_new_key(tmp_path):
+    st = Store(tmp_path)
+    add = st.append_availability([_row(date="2026-12-01", seen="2026-12-15T09:00:00+08:00", backfill=True)], today=TODAY)
+    assert add[0]["backfill"] == "true" and add[0]["rev"] == "0"
+
+
+def test_legacy_rows_kept_verbatim(tmp_path):
+    """建置前的舊列（date,item,first_ok_at,src）原值不動，只補新欄位的空值；之後新值記成 rev 1。"""
+    p = tmp_path / "series" / "availability.csv"
+    p.parent.mkdir(parents=True)
+    p.write_text("date,item,first_ok_at,src\n2026-12-12,taiex,2026-12-12T14:12:00+08:00,TWSE:x\n", "utf-8")
+    st = Store(tmp_path)
+    assert st.append_availability([_row(date="2026-12-12", seen="2026-12-15T05:12:00+08:00")], today=TODAY)[0]["rev"] == "1"
+    old, new = st.rows("availability")
+    assert (old["date"], old["item"], old["first_ok_at"], old["src"], old["rev"], old["seen_at"], old["value_sha256"]) == \
+        ("2026-12-12", "taiex", "2026-12-12T14:12:00+08:00", "TWSE:x", "0", "", "")
+    assert new["first_ok_at"] == "2026-12-12T14:12:00+08:00"
+
+
+def test_yearly_archive_survives_retention(tmp_path):
+    st = Store(tmp_path)
+    st.append_availability([_row(date="2025-12-30", seen="2025-12-30T14:31:00+08:00")], today=dt.date(2026, 1, 2))
+    st.append_availability([_row(date="2026-12-14")], today=TODAY)          # 主檔只留 60 天：2025-12-30 被清掉
+    assert [r["date"] for r in st.rows("availability")] == ["2026-12-14"]
+    assert [r["date"] for r in _read(tmp_path / "series" / "availability_2025.csv")] == ["2025-12-30"]
+    assert [r["date"] for r in _read(tmp_path / "series" / "availability_2026.csv")] == ["2026-12-14"]
+    # 補跑很舊的日子取得不同的值：rev 接在封存的最新一版之後，不從 0 重來
+    add = st.append_availability([_row(date="2025-12-30", seen="2026-12-15T10:00:00+08:00", v={"close": 9.0}, backfill=True)],
+                                 today=TODAY)
+    assert add[0]["rev"] == "1"
+    arch = _read(tmp_path / "series" / "availability_2025.csv")
+    assert [(r["rev"], r["backfill"]) for r in arch] == [("0", "false"), ("1", "true")]
+    assert [r["date"] for r in st.rows("availability")] == ["2026-12-14"]
+
+
+def test_missing_fields_rejected(tmp_path):
+    import pytest
+    with pytest.raises(ValueError):
+        Store(tmp_path).append_availability([{"date": "2026-12-14", "item": "taiex", "seen_at": "", "value_sha256": "x"}])
+
+
+class _Clock:
+    """每呼叫一次往後推 1 秒的實際時鐘，驗證可用時間是「各項目抓取完成當下」而不是該輪開跑時間。"""
+
+    def __init__(self, start):
+        self.t = dt.datetime.fromisoformat(start)
+
+    def __call__(self):
+        self.t += dt.timedelta(seconds=1)
+        return self.t
+
+
+def test_run_records_wall_clock_available_at_in_digest_and_series(tmp_path):
+    st = Store(tmp_path)
+    clk = _Clock("2026-11-21T07:20:00+08:00")
+    out = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
+    done = {n: e for n, e in out["items"].items() if e["status"] in ("ok", "conflict")}
+    assert done
+    ats = [e["available_at"] for e in done.values()]
+    assert all(a > "2026-11-21T07:20:00+08:00" for a in ats) and len(set(ats)) > 1   # 逐項時間，不是同一個開跑時間
+    assert not any(e.get("backfill") for e in done.values())
+    rows = {(r["date"], r["item"]): r for r in st.rows("availability")}
+    for n, e in done.items():
+        r = rows[(e["asof"], n)]
+        assert (r["seen_at"], r["rev"], r["backfill"]) == (e["available_at"], "0", "false")
+        assert r["value_sha256"] == value_sha256(e["v"])
+    disk = json.loads((tmp_path / "latest" / "digest.json").read_text("utf-8"))
+    assert disk["items"]["taiex"]["available_at"] == done["taiex"]["available_at"]
+    # 再跑一次（項目都已完成、值沒變）：可用時間沿用、availability 不新增列、快照不變
+    n_rows = len(st.rows("availability"))
+    out2 = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
+    assert out2["items"]["taiex"]["available_at"] == done["taiex"]["available_at"]
+    assert len(st.rows("availability")) == n_rows and out2["snapshot_id"] == out["snapshot_id"]
+    # 強制重抓、值沒變：可用時間仍沿用第一次
+    out3 = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk, force=True, only={"taiex"})
+    assert out3["items"]["taiex"]["available_at"] == done["taiex"]["available_at"]
+    assert len(st.rows("availability")) == n_rows
+
+
+def test_run_revision_gets_new_available_at_and_version(tmp_path, monkeypatch):
+    from pool import digest as dg
+    st = Store(tmp_path)
+    clk = _Clock("2026-11-21T07:20:00+08:00")
+    out = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk)
+    first = out["items"]["taiex"]
+    real = dg.resolve
+
+    def revised(name, cfg, ctx, policy):
+        e = real(name, cfg, ctx, policy)
+        if name == "taiex" and e["status"] == "ok":
+            e = {**e, "v": {**e["v"], "close": e["v"]["close"] + 1}}
+        return e
+    monkeypatch.setattr(dg, "resolve", revised)
+    out2 = runmod.run(FixtureHttp(), st, NOW, trigger="test", clock=clk, force=True, only={"taiex"})
+    e = out2["items"]["taiex"]
+    assert e["rev"] == 1 and e["available_at"] > first["available_at"]
+    vers = [r for r in st.rows("availability") if r["item"] == "taiex"]
+    assert [(r["rev"], r["seen_at"]) for r in vers] == [("0", first["available_at"]), ("1", e["available_at"])]
+
+
+def test_cli_date_backfill_marks_backfill(tmp_path, monkeypatch):
+    """--date 補跑：digest 與 availability 都標 backfill；可用時間是實際時鐘，不是該日 18:00。"""
+    import pool.run as pr
+    from pool import digest as dg
+    days = [dt.date(2026, 12, x) for x in (14, 15, 16, 17, 18)]
+    monkeypatch.setattr(pr, "load_days", lambda http, store, today, refresh=False, notes=None: days)
+    monkeypatch.setattr(pr, "Http", lambda: None)
+    cat = dg.load_catalog()
+    monkeypatch.setattr(dg, "load_catalog", lambda: {**cat, "items": {"tpex": cat["items"]["tpex"]}})
+    monkeypatch.setattr(dg, "resolve", lambda name, cfg, ctx, policy: {
+        "status": "ok", "asof": ctx.cal["tw_last"], "src": "TPEx:x", "v": {"close": 300.0, "chg_pct": 0.1}})
+    monkeypatch.setattr(cal_mod, "now_tw", lambda: dt.datetime.fromisoformat("2026-12-18T10:00:00+08:00"))
+    pr.main(["--date", "2026-12-16", "--data-dir", str(tmp_path)])
+    d = json.loads((tmp_path / "daily" / "2026-12-16" / "digest.json").read_text("utf-8"))
+    assert d["items"]["tpex"]["backfill"] is True
+    assert d["items"]["tpex"]["available_at"] == "2026-12-18T10:00:00+08:00"
+    r = Store(tmp_path).rows("availability")[0]
+    assert (r["date"], r["seen_at"], r["backfill"]) == ("2026-12-16", "2026-12-18T10:00:00+08:00", "true")
+
+
+def test_maintain_health_uses_first_version_and_skips_backfill(tmp_path):
+    from pool import maintain, digest as dg
+    st = Store(tmp_path)
+    rows = [_row(date=f"2026-12-{d:02d}", seen=f"2026-12-{d:02d}T14:{30 + d:02d}:00+08:00") for d in range(1, 7)]
+    rows.append(_row(date="2026-12-07", seen="2026-12-15T23:59:00+08:00", backfill=True))
+    st.append_availability(rows, today=TODAY)
+    st.append_availability([_row(date="2026-12-06", seen="2026-12-07T05:12:00+08:00", v={"close": 3.0})], today=TODAY)
+    h = maintain.health(st, dg.load_catalog())
+    assert h["items"]["taiex"]["n"] == 6 and h["items"]["taiex"]["p90_hhmm"] == "14:36"

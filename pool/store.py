@@ -2,7 +2,9 @@
 from __future__ import annotations
 import csv
 import datetime as dt
+import hashlib
 import json
+import math
 import io
 import os
 import re
@@ -25,7 +27,12 @@ SERIES = {
     "sector_daily": ["date"] + [f"{k}_{f}" for k in ("fin", "elec", "xfe", "xf", "xe", "tsmc") for f in ("close", "pct")],
     "opt_struct": _OPT_COLS,
     "tw_calendar": ["date"],
-    "availability": ["date", "item", "first_ok_at", "src"],
+    # 逐項可用時間（#23 第 1 項，2026-12-15 DP-1）：只增不改的版本列。同一資料日、同一項目的值變了就新增一列 rev，
+    # 不覆蓋舊列。seen_at＝本池第一次成功取得這一版值的實際時鐘時間（抓取完成當下）；pub_at＝來源自己標的時間，
+    # 有才填、只供參考；value_sha256＝值的正規化雜湊；backfill＝用 --date 補跑取得（證據級別 L1）。
+    # first_ok_at 是相容欄：建置前的舊列只有它（L1，沒有真實取得時間）；新列填這個鍵第一次取得的時間，
+    # 讓只認 first_ok_at 的讀取端（tw-index-forecast verdict_compare.load_avail）照舊可用。
+    "availability": ["date", "item", "rev", "seen_at", "pub_at", "src", "value_sha256", "backfill", "first_ok_at"],
     "tx_night_live": ["date", "contract", "price", "time", "volume", "day_close", "fetched_at"],
     "tx_night_close": ["date", "trading_date", "contract", "day_close", "px", "ref", "first_ok_at"],   # 05:00 夜盤收盤；date＝夜盤開始日（資料日）；day_close 為同契約前一日盤收盤（ref=close）或結算價（換月日，ref=settle）；first_ok_at＝這一組數值（契約、夜盤價、參考價）首次取得的實際時刻，修訂後重設
     "tx_final": ["date", "contract", "settle", "src", "first_ok_at"],          # 月結算日的到期契約最後結算價（#422）
@@ -36,6 +43,39 @@ KEEP_DAILY, KEEP_RUNLOG, KEEP_AVAIL_DAYS = 5, 300, 60
 
 
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _canon(v):
+    """雜湊前的正規化：數字一律當浮點（23456 與 23456.0 是同一個值），布林、字串、None 原樣，dict 依鍵排序。"""
+    if isinstance(v, bool) or v is None or isinstance(v, str):
+        return v
+    if isinstance(v, (int, float)):
+        f = float(v)
+        return repr(f) if math.isfinite(f) else str(f)
+    if isinstance(v, dict):
+        return {str(k): _canon(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_canon(x) for x in v]
+    return str(v)
+
+
+def value_sha256(v) -> str:
+    """項目值的正規化 sha256（availability 判斷「值有沒有變」用；整數與同值浮點視為相同）。"""
+    raw = json.dumps(_canon(v), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _avail_norm(r: dict) -> dict:
+    """availability 列補齊成新欄位。建置前的舊列（只有 date,item,first_ok_at,src）原值不動，rev 記 0，
+    seen_at、value_sha256、backfill 留空（沒有真實取得時間，證據級別 L1）。"""
+    out = {c: ("" if r.get(c) is None else str(r.get(c))) for c in SERIES["availability"]}
+    if not out["rev"]:
+        out["rev"] = "0"
+    return out
+
+
+def _avail_key(r: dict):
+    return (r["date"], r["item"], int(r["rev"] or 0))
 
 
 def _atomic_write(p: Path, text: str) -> None:
@@ -165,22 +205,92 @@ class Store:
         _atomic_write(p, _csv_text(cols, out))
 
     def upsert(self, name, new_rows):
-        """依 date（availability 依 date+item）覆蓋同鍵、其餘保留；日期遞增排序。"""
+        """依 date 覆蓋同鍵、其餘保留；日期遞增排序。availability 改走只增不改的 append_availability。"""
+        if name == "availability":
+            return self.append_availability(new_rows)
         cols = SERIES[name]
-        key = (lambda r: (r["date"], r.get("item"))) if name == "availability" else (lambda r: r["date"])
-        cur = {key(r): r for r in self.rows(name)}
+        cur = {r["date"]: r for r in self.rows(name)}
         for r in new_rows:
             r = {c: ("" if r.get(c) is None else r.get(c)) for c in cols}
-            if name == "availability" and key(r) in cur:
-                continue                      # 首次取得時間只記第一次
-            cur[key(r)] = {c: str(r[c]) for c in cols}
-        out = sorted(cur.values(), key=lambda r: (r["date"], r.get("item") or ""))
-        if name == "availability":
-            cutoff = (dt.date.today() - dt.timedelta(days=KEEP_AVAIL_DAYS)).isoformat()
-            out = [r for r in out if r["date"] >= cutoff]
+            cur[r["date"]] = {c: str(r[c]) for c in cols}
+        out = sorted(cur.values(), key=lambda r: r["date"])
         p = self._path(name)
         p.parent.mkdir(parents=True, exist_ok=True)
         _atomic_write(p, _csv_text(cols, out))
+
+    def append_availability(self, new_rows, today: dt.date | None = None) -> list:
+        """availability 版本列只增不改（#23 第 1 項，DP-1）。
+
+        每筆新列帶 date、item、seen_at、src、value_sha256（可選 pub_at、backfill）。同一個 date+item 最新一版的
+        value_sha256 相同就略過（同值重寫、補跑取得同一個值都不改既有列）；不同或還沒有任何一版才新增，rev＝既有最大值＋1。
+        既有列一律原樣保留（舊列只補新欄位的空值）。主檔留 KEEP_AVAIL_DAYS 天；寫主檔前先把所有列併進
+        series/availability_YYYY.csv（依資料日的年份，以 date+item+rev 為鍵聯集），年度封存不刪。
+        回傳這次新增的列。"""
+        cols = SERIES["availability"]
+        cur = [_avail_norm(r) for r in self.rows("availability")]
+        latest: dict = {}
+        for r in cur:
+            k = (r["date"], r["item"])
+            if k not in latest or int(r["rev"]) >= int(latest[k]["rev"]):
+                latest[k] = r
+        # 主檔只留 60 天：鍵已不在主檔（補跑很舊的日子）時，改看該年度封存的最新一版，rev 才不會從 0 重來、撞到封存裡的舊列
+        known = list(cur)
+        for y in sorted({str(n.get("date") or "")[:4] for n in new_rows
+                         if (n.get("date"), n.get("item")) not in latest and _ISO.fullmatch(str(n.get("date") or ""))}):
+            for r in (_avail_norm(x) for x in self.rows(f"availability_{y}")):
+                k = (r["date"], r["item"])
+                known.append(r)
+                if k not in latest or int(r["rev"]) >= int(latest[k]["rev"]):
+                    latest[k] = r
+        first: dict = {}
+        for r in sorted(known, key=_avail_key):
+            first.setdefault((r["date"], r["item"]), r.get("first_ok_at") or r.get("seen_at") or "")
+        added = []
+        for n in new_rows:
+            n = {c: ("" if n.get(c) is None else str(n.get(c))) for c in cols}
+            if not n["date"] or not n["item"] or not n["seen_at"] or not n["value_sha256"]:
+                raise ValueError(f"availability 新列缺欄位：{n}")
+            k = (n["date"], n["item"])
+            last = latest.get(k)
+            if last is not None and last["value_sha256"] == n["value_sha256"]:
+                continue                                   # 值沒變：不新增版本，也不改既有列
+            n["rev"] = str(int(last["rev"]) + 1) if last is not None else "0"
+            n["backfill"] = "true" if n["backfill"] in ("true", "True", "1") else "false"
+            n["first_ok_at"] = first.setdefault(k, n["seen_at"])
+            latest[k] = n
+            added.append(n)
+        allrows = sorted(cur + added, key=_avail_key)
+        self._archive_availability(allrows)
+        today = today or dt.date.today()
+        cutoff = (today - dt.timedelta(days=KEEP_AVAIL_DAYS)).isoformat()
+        out = [r for r in allrows if r["date"] >= cutoff]
+        p = self._path("availability")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        text = _csv_text(cols, out)
+        if not p.exists() or p.read_text("utf-8") != text:
+            _atomic_write(p, text)
+        return added
+
+    def _archive_availability(self, rows):
+        """把 rows 併進各年度封存檔 series/availability_YYYY.csv（date+item+rev 為鍵；已封存的列原樣保留、不刪）。"""
+        cols = SERIES["availability"]
+        by_year: dict = {}
+        for r in rows:
+            if _ISO.fullmatch(r["date"] or ""):
+                by_year.setdefault(r["date"][:4], []).append(r)
+        for y, rs in sorted(by_year.items()):
+            name = f"availability_{y}"
+            merged = {_avail_key(r): r for r in (_avail_norm(x) for x in self.rows(name))}
+            changed = False
+            for r in rs:
+                if _avail_key(r) not in merged:
+                    merged[_avail_key(r)] = r
+                    changed = True
+            if not changed and self._path(name).exists():
+                continue
+            p = self._path(name)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(p, _csv_text(cols, [merged[k] for k in sorted(merged)]))
 
     # ---- run_log ----
     def log_run(self, row: dict):
