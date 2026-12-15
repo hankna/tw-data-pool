@@ -140,7 +140,7 @@ def test_pool_read_no_session_used_even_if_digest_stale(env, monkeypatch):
     assert e["status"] == "no_session" and e["asof"] == "2026-12-21"
     r, calls = _read(root, monkeypatch, ["tx_night"], "2026-12-21", "2026-12-21T04:00:00")
     assert any("過期" in n for n in r["read"]["notes"])
-    assert any("取自過期的資料池快照" in n for n in r["read"]["notes"])        # 覆核 #43 指正 1：標明尚未重新確認
+    assert any("取自過期的資料池快照" in n and "尚未重新確認" in n for n in r["read"]["notes"])   # 覆核 #43 指正 1、#46 低
     assert r["items"]["tx_night"]["status"] == "no_session" and calls == [] and r["read"]["missing"] == []
 
 

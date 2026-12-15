@@ -1,8 +1,8 @@
 """覆核 #36 指正 5：當日執行的完整輸出（items、derived、health、read、結束碼）和 DP-2 之前的讀取程式逐字相同。
 
-標準答案由 c03b311 的 tools/pool_read.py 在 tests/sameday_scenarios.py 的情境產生；涵蓋全部命中、讀穿、過期、
-過期且不讀穿、allow_prev 與健康警示。現行程式只多兩個經核准的差異，都不在這些情境裡：資料年齡為負的 latest 拒用、
-夜盤 no_session。"""
+標準答案由 c03b311 的 tools/pool_read.py 在 tests/sameday_scenarios.py 的情境產生；涵蓋全部命中（三個 profile）、
+讀穿、過期、過期且不讀穿、allow_prev 與健康警示、當天修訂過（digest 帶 prior）。這些情境都沒有資料年齡為負的快照，
+也沒有夜盤 no_session；那兩種情形另有各自的測試。"""
 import json
 from pathlib import Path
 
@@ -18,4 +18,5 @@ GOLD = Path(__file__).parent / "golden" / "pool_read_sameday"
 def test_same_day_output_identical_to_pre_dp2(name):
     exp = json.loads((GOLD / f"{name}.json").read_text("utf-8"))
     got = json.loads(json.dumps(sc.run_one(pool_read, name), ensure_ascii=False, sort_keys=True))
+    assert all("prior" not in e for e in got["out"]["items"].values())       # 修訂前版本不得帶出（覆核 #47 指正 5）
     assert got == exp

@@ -14,10 +14,16 @@ YEARS = (2025, 2026, 2027)
 
 
 def _ny():
+    """只把「沒有時區資料」當成可略過（覆核 #46 低）；其他例外照常拋出。"""
     try:
         import zoneinfo
+    except ImportError:
+        if os.environ.get("CI"):
+            raise
+        pytest.skip("沒有 zoneinfo 模組")
+    try:
         return zoneinfo.ZoneInfo("America/New_York")
-    except Exception:  # noqa: BLE001
+    except zoneinfo.ZoneInfoNotFoundError:
         if os.environ.get("CI"):
             raise                                   # CI（GitHub Actions）一定要有時區資料，不得略過
         pytest.skip("本機沒有 America/New_York 時區資料")

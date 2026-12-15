@@ -24,7 +24,7 @@ def main(old_path: str):
     out = ROOT / "tests" / "golden" / "pool_read_sameday"
     out.mkdir(parents=True, exist_ok=True)
     for n in sc.SCENARIOS:
-        r = sc.run_one(old, n)
+        r = sc.run_one(old, n, strip_prior=True)
         (out / f"{n}.json").write_text(json.dumps(r, ensure_ascii=False, indent=1, sort_keys=True) + "\n", "utf-8")
 
 
