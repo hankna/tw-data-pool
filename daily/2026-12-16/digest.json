@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-16T16:17:10+08:00",
- "snapshot_id": "c74c8a8b",
+ "generated_at": "2026-12-16T16:23:57+08:00",
+ "snapshot_id": "c79334a7",
  "calendar": {
   "tw_last": "2026-12-16",
   "tw_prev": "2026-12-15",
@@ -152,8 +152,18 @@
    "available_at": "2026-12-16T16:17:26+08:00"
   },
   "opt_inst": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-16",
+   "status": "ok",
+   "src": "FinMind:TaiwanOptionInstitutionalInvestors",
+   "v": {
+    "foreign": {
+     "call_net_oi": 13499,
+     "call_net_oi_amt_k": 622149,
+     "put_net_oi": -1068,
+     "put_net_oi_amt_k": -172407
+    }
+   },
+   "available_at": "2026-12-16T16:24:08+08:00"
   },
   "tx_day": {
    "asof": "2026-12-16",
