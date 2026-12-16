@@ -376,3 +376,4 @@ date,item,rev,seen_at,pub_at,src,value_sha256,backfill,first_ok_at,hash_v,series
 2026-12-16,us_yield,0,2026-12-17T05:13:46+08:00,,USTreasury:par-yield-curve-rates,a89a7ff9821e3afb5370b63f671167c8104e021d73e3000667d59f3d23fc9c67,false,2026-12-17T05:13:46+08:00,3,
 2026-12-16,usd_twd,0,2026-12-16T17:29:30+08:00,,FinMind:TaiwanExchangeRate,634cb802c269802f3f93d30eea989ad78f76399b3951c25e77d2cbc7e24f2a00,false,2026-12-16T17:29:30+08:00,3,
 2026-12-16,vix,0,2026-12-16T16:17:37+08:00,,TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt,a3b177fb90825134c15273e9297495ca6345cbd0ec464b2dc02f7d006be41521,false,2026-12-16T16:17:37+08:00,3,
+2026-12-17,tx_night,0,2026-12-17T05:15:19+08:00,,TAIFEX:futDataDown,49239c451f0c24456c3a480e2f087a1950d333faf06ff5b97655e712240c4a54,false,2026-12-17T05:15:19+08:00,3,
