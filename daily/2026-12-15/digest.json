@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-16T07:42:11+08:00",
- "snapshot_id": "4f14af6d",
+ "generated_at": "2026-12-16T10:18:07+08:00",
+ "snapshot_id": "9b155d58",
  "calendar": {
   "tw_last": "2026-12-15",
   "tw_prev": "2026-12-14",
@@ -311,11 +311,26 @@
    "available_at": "2026-12-15T16:17:18+08:00"
   },
   "large_traders": {
-   "status": "missing",
-   "asof": null,
-   "notes": [
-    "TAIFEX：SourceError：非 JSON：Expecting value: line 1 column 1 (char 0)"
-   ]
+   "asof": "2026-12-15",
+   "status": "ok",
+   "src": "TAIFEX:openapi/OpenInterestOfLargeTradersFutures（目標日未到改讀 largeTraderFutDown CSV）",
+   "v": {
+    "scope": "TX+MTX/4 全部月份",
+    "all": {
+     "top5_buy": 88215,
+     "top5_sell": 65951,
+     "top10_buy": 100073,
+     "top10_sell": 91059
+    },
+    "specific": {
+     "top5_buy": 88215,
+     "top5_sell": 65951,
+     "top10_buy": 96163,
+     "top10_sell": 91059
+    },
+    "market_oi": 137087
+   },
+   "available_at": "2026-12-16T10:18:10+08:00"
   },
   "vix": {
    "asof": "2026-12-15",
