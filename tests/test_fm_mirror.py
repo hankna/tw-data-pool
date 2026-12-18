@@ -47,12 +47,14 @@ def test_full_backfill_then_incremental(tmp_path):
     inst = st.rows("fm_mtx_inst")
     assert len({r["institutional_investors"] for r in inst}) == 3 and "long_deal_volume" not in inst[0]
     assert s["series"]["fm_mtx_daily"]["last"] == "2026-12-10"
-    n_full = len(h.calls)
+    old3 = {"TaiwanFuturesInstitutionalInvestors", "TaiwanFuturesDaily"}           # 原本的三組（12/18 另加兩組，另有測試）
+    n_full = len([1 for p, _ in h.calls if p["dataset"] in old3])
     assert n_full == 5 + 5 + 8                                                       # 182 天一段
     # 隔一天：只從最後一天往前 10 天重抓，每組一次請求
     h.calls.clear()
     fm_mirror.ensure(h, st, dt.date(2026, 12, 11), sleep=0)
-    assert len(h.calls) == 3 and all(p["start_date"] == "2026-11-30" for p, _ in h.calls)
+    c3 = [p for p, _ in h.calls if p["dataset"] in old3]
+    assert len(c3) == 3 and all(p["start_date"] == "2026-11-30" for p in c3)
     tx2 = st.rows("fm_tx_daily")
     assert tx2[-1]["date"] == "2026-12-11" and len(tx2) == len(tx) + 1             # 重抓段落不重複
     assert len({(r["date"], r["contract_date"]) for r in tx2}) == len(tx2)
@@ -80,3 +82,50 @@ def test_rejected_keeps_old_files_and_logs_no_upstream_text(tmp_path):
     log = (tmp_path / "logs" / "fm_mirror.json").read_text("utf-8")
     assert "tok-secret" not in log and "upper limit" not in log
     assert json.loads(log)["series"]["fm_tx_daily"]["last"] == "2026-12-10"
+
+
+class _Http2(_Http):
+    """融資與選擇權法人的假資料（2026-12-18 新增的兩組鏡像）。"""
+
+    def json(self, url, params, headers=None):
+        ds = params["dataset"]
+        if ds not in ("TaiwanStockTotalMarginPurchaseShortSale", "TaiwanOptionInstitutionalInvestors"):
+            return super().json(url, params, headers)
+        self.calls.append((params, headers))
+        s, e = dt.date.fromisoformat(params["start_date"]), dt.date.fromisoformat(params["end_date"])
+        out, d = [], s
+        while d <= e:
+            if d.weekday() < 5:
+                x = d.isoformat()
+                if ds == "TaiwanStockTotalMarginPurchaseShortSale":
+                    for nm in ("MarginPurchase", "ShortSale", "MarginPurchaseMoney"):
+                        out.append({"date": x, "name": nm, "TodayBalance": 1000, "YesBalance": 990, "buy": 10, "sell": 5, "Return": 1})
+                else:
+                    for inv in ("外資", "投信", "自營商"):
+                        for cp in ("買權", "賣權"):
+                            out.append({"date": x, "option_id": "TXO", "call_put": cp, "institutional_investors": inv,
+                                        "long_open_interest_balance_volume": 10, "short_open_interest_balance_volume": 8})
+                    out.append({"date": x, "option_id": "TEO", "call_put": "買權", "institutional_investors": "外資"})
+            d += dt.timedelta(days=1)
+        return {"msg": "success", "status": 200, "data": out}
+
+
+def test_margin_and_txo_mirrors_backfill_long_history(tmp_path):
+    st, h = Store(tmp_path), _Http2()
+    D = dt.date(2026, 12, 10)
+    s = fm_mirror.ensure(h, st, D, sleep=0)
+    m, t = s["series"]["fm_margin_total"], s["series"]["fm_txo_inst"]
+    assert m["first"] <= (D - dt.timedelta(days=7400)).isoformat()[:7] + "-31" and m["last"] == "2026-12-10"
+    assert t["last"] == "2026-12-10" and "error" not in m and "error" not in t
+    rows = st.rows("fm_txo_inst")
+    assert rows and {r["option_id"] for r in rows} == {"TXO"}                      # 別的選擇權不收
+    one = [r for r in rows if r["date"] == "2026-12-10"]
+    assert len(one) == 6 and [(r["institutional_investors"], r["call_put"]) for r in one] == sorted(
+        [(r["institutional_investors"], r["call_put"]) for r in one])               # 同一天依法人、買賣權排序
+    mr = [r for r in st.rows("fm_margin_total") if r["date"] == "2026-12-10"]
+    assert sorted(r["name"] for r in mr) == ["MarginPurchase", "MarginPurchaseMoney", "ShortSale"] and mr[0]["TodayBalance"] == "1000"
+    n0 = len(h.calls)
+    fm_mirror.ensure(h, st, D + dt.timedelta(days=1), sleep=0)                   # 之後只增量
+    new = [c for c in h.calls[n0:] if c[0]["dataset"] == "TaiwanStockTotalMarginPurchaseShortSale"]
+    assert len(new) == 1 and new[0][0]["start_date"] >= "2026-11-30"
+    assert all("tok-secret" not in json.dumps(v) for v in json.load(open(tmp_path / "logs" / "fm_mirror.json"))["series"].values())
