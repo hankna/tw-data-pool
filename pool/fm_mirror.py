@@ -1,4 +1,4 @@
-"""FinMind 鏡像：用 Sponsor 權杖抓判決層要的三組 FinMind 原始資料，放在 data 分支 series/ 給判決讀。
+"""FinMind 鏡像：用 Sponsor 權杖抓判決層與波段研究要的 FinMind 原始資料，放在 data 分支 series/ 給雲端排程讀。
 
 為什麼（2026-12-11）：tw-index-forecast 的判決程式在雲端排程裡跑，那裡沒有 FinMind 權杖，只能匿名抓，
 匿名每小時額度一用完，朝邸錄當天就沒有判決。資料池的 GitHub Actions 已經有 Sponsor 權杖（secrets.FINMIND_TOKEN），
@@ -32,6 +32,10 @@ MIRRORS = {
                      ["date", "futures_id", "contract_date", "trading_session", "open_interest"], 800),
     "fm_tx_daily": ("TaiwanFuturesDaily", "TX",
                     ["date", "futures_id", "contract_date", "trading_session", "open", "close"], 1360),
+    # 2026-12-18 Hank 核准：波段目標圖卡的研究要長期的融資餘額與選擇權法人部位，雲端排程沒有權杖抓不到，改由資料池代抓。
+    # 欄位照 FinMind 原樣全留（None＝全部欄位）。融資回補約 20 年、選擇權法人約 13 年。
+    "fm_margin_total": ("TaiwanStockTotalMarginPurchaseShortSale", None, None, 7400),
+    "fm_txo_inst": ("TaiwanOptionInstitutionalInvestors", "TXO", None, 4800),
 }
 
 
@@ -42,8 +46,10 @@ class MirrorStop(Exception):
 def _keep(name: str, r: dict) -> bool:
     if not isinstance(r, dict) or not r.get("date"):
         return False
-    if name == "fm_vix":
+    if name in ("fm_vix", "fm_margin_total"):
         return True
+    if name == "fm_txo_inst":
+        return r.get("option_id") == "TXO"
     if name == "fm_mtx_inst":
         return r.get("futures_id") == "MTX"
     if r.get("trading_session") != "position" or "/" in str(r.get("contract_date", "")):
@@ -86,7 +92,7 @@ def _fetch(http, name: str, start: dt.date, end: dt.date, sleep: float) -> list:
 
 
 def _sort_key(r: dict) -> tuple:
-    return tuple(r.get(k, "") for k in ("date", "contract_date", "institutional_investors"))
+    return tuple(r.get(k, "") for k in ("date", "contract_date", "institutional_investors", "name", "call_put"))
 
 
 def ensure(http, store, D: dt.date, sleep: float = 1.0) -> dict:
