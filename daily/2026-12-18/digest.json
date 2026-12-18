@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-18T14:23:13+08:00",
- "snapshot_id": "c3b2c0f9",
+ "generated_at": "2026-12-18T15:22:12+08:00",
+ "snapshot_id": "654a6acb",
  "calendar": {
   "tw_last": "2026-12-18",
   "tw_prev": "2026-12-17",
@@ -10,11 +10,20 @@
  },
  "items": {
   "taiex": {
-   "status": "missing",
-   "asof": null,
-   "notes": [
-    "FinMind：SourceError：加權成交金額過小"
-   ]
+   "asof": "2026-12-18",
+   "status": "ok",
+   "src": "FinMind:TaiwanStockPrice",
+   "v": {
+    "open": 39030.44,
+    "high": 39409.04,
+    "low": 38131.29,
+    "close": 38437.38,
+    "chg": 170.15,
+    "chg_pct": 0.44,
+    "turnover_bn": 10436.06
+   },
+   "xcheck": "match",
+   "available_at": "2026-12-18T15:22:15+08:00"
   },
   "sector_idx": {
    "asof": "2026-12-18",
@@ -55,12 +64,29 @@
    "available_at": "2026-12-18T14:12:16+08:00"
   },
   "tpex": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-18",
+   "status": "ok",
+   "src": "FinMind:TaiwanStockPrice",
+   "v": {
+    "close": 300.16,
+    "chg_pct": 0.0
+   },
+   "available_at": "2026-12-18T15:22:16+08:00"
   },
   "inst_spot": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-18",
+   "status": "ok",
+   "src": "TWSE:BFI82U",
+   "v": {
+    "foreign_bn": 207.71,
+    "trust_bn": -20.51,
+    "dealer_bn": 17.81,
+    "dealer_self_bn": 29.38,
+    "dealer_hedge_bn": -11.57,
+    "total_bn": 205.02
+   },
+   "xcheck": "match",
+   "available_at": "2026-12-18T15:22:17+08:00"
   },
   "fut_inst": {
    "status": "pending",
@@ -95,8 +121,15 @@
    "asof": null
   },
   "vix": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-18",
+   "status": "ok",
+   "src": "FinMind:TaiwanOptionVix",
+   "v": {
+    "close": 37.52,
+    "close_1min_avg": null,
+    "chg": -0.06
+   },
+   "available_at": "2026-12-18T15:22:19+08:00"
   },
   "opt_struct": {
    "status": "pending",
@@ -217,14 +250,10 @@
   }
  },
  "derived": {
-  "rv20_annual_pct": null,
-  "sigma1_rv_pts": null,
-  "sigma1_vix_pts": null,
+  "rv20_annual_pct": 54.76,
+  "sigma1_rv_pts": 1325.9,
+  "sigma1_vix_pts": 908.5,
   "closes_7": [
-   [
-    "2026-12-09",
-    38633.29
-   ],
    [
     "2026-12-10",
     38880.12
@@ -248,21 +277,31 @@
    [
     "2026-12-17",
     38267.23
+   ],
+   [
+    "2026-12-18",
+    38437.38
    ]
   ],
   "fi_cost": null,
-  "vix_rank": null
+  "vix_rank": {
+   "close": 37.52,
+   "pct": 66.3,
+   "window": "近 95 個交易日",
+   "since": "2026-08-03",
+   "lo": 21.22,
+   "hi": 58.38,
+   "median": 30.45,
+   "n": 95,
+   "vs_rv20": 0.69
+  }
  },
  "health": {
-  "alert": true,
-  "bad": [
-   "taiex"
-  ],
+  "alert": false,
+  "bad": [],
   "clock_late": false,
   "series_errors": [],
   "token": "valid",
-  "notes": [
-   "taiex：missing"
-  ]
+  "notes": []
  }
 }
