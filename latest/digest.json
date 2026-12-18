@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-19T06:02:34+08:00",
- "snapshot_id": "b656d784",
+ "generated_at": "2026-12-19T06:32:29+08:00",
+ "snapshot_id": "4690d728",
  "calendar": {
   "tw_last": "2026-12-18",
   "tw_prev": "2026-12-17",
@@ -6258,8 +6258,14 @@
    "asof": null
   },
   "us_vix": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-18",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "close": 17.39,
+    "chg": -2.99
+   },
+   "available_at": "2026-12-19T06:32:30+08:00"
   },
   "us_yield": {
    "asof": "2026-12-18",
