@@ -1,0 +1,36 @@
+{
+ "at": "2026-12-20T02:35:31+08:00",
+ "D": "2026-12-18",
+ "series": {
+  "fm_mtx_inst": {
+   "fetched": 27,
+   "first": "2024-10-04",
+   "last": "2026-12-18",
+   "rows": 1611
+  },
+  "fm_mtx_daily": {
+   "fetched": 67,
+   "first": "2024-10-04",
+   "last": "2026-12-18",
+   "rows": 4131
+  },
+  "fm_tx_daily": {
+   "fetched": 54,
+   "first": "2023-03-22",
+   "last": "2026-12-18",
+   "rows": 5466
+  },
+  "fm_margin_total": {
+   "fetched": 27,
+   "first": "2006-09-14",
+   "last": "2026-12-18",
+   "rows": 14937
+  },
+  "fm_txo_inst": {
+   "fetched": 54,
+   "first": "2018-06-05",
+   "last": "2026-12-18",
+   "rows": 12486
+  }
+ }
+}
