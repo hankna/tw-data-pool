@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-21T17:32:14+08:00",
- "snapshot_id": "5ad71980",
+ "generated_at": "2026-12-21T21:22:14+08:00",
+ "snapshot_id": "3de0c2ad",
  "calendar": {
   "tw_last": "2026-12-21",
   "tw_prev": "2026-12-18",
@@ -6122,8 +6122,17 @@
    "available_at": "2026-12-21T16:17:26+08:00"
   },
   "margin": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-21",
+   "status": "ok",
+   "src": "TWSE:MI_MARGN",
+   "v": {
+    "balance_bn": 4240.06,
+    "chg_bn": 20.33,
+    "short_balance": 192975,
+    "short_chg": 4992
+   },
+   "xcheck": "match",
+   "available_at": "2026-12-21T21:22:15+08:00"
   },
   "usd_twd": {
    "asof": "2026-12-21",
@@ -6156,8 +6165,19 @@
    "available_at": "2026-12-19T05:12:22+08:00"
   },
   "tx_night_live": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-21",
+   "status": "ok",
+   "src": "TAIFEX:mis",
+   "v": {
+    "contract": "202701",
+    "price": 39920.0,
+    "time": "21:22:02",
+    "volume": 8923,
+    "ref": 39892.0,
+    "day_close": 39873.0,
+    "fetched_at": "21:22:16"
+   },
+   "available_at": "2026-12-21T21:22:16+08:00"
   },
   "us_index": {
    "asof": "2026-12-18",
