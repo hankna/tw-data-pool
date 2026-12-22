@@ -4138,3 +4138,11 @@ date,futures_id,contract_date,trading_session,open_interest
 2026-12-21,MTX,202706,position,403
 2026-12-21,MTX,202709,position,308
 2026-12-21,MTX,202712,position,26
+2026-12-22,MTX,202612W4,position,461
+2026-12-22,MTX,202612W5,position,3
+2026-12-22,MTX,202701,position,24600
+2026-12-22,MTX,202702,position,1149
+2026-12-22,MTX,202703,position,726
+2026-12-22,MTX,202706,position,398
+2026-12-22,MTX,202709,position,310
+2026-12-22,MTX,202712,position,28
