@@ -458,6 +458,7 @@ date,item,rev,seen_at,pub_at,src,value_sha256,backfill,first_ok_at,hash_v,series
 2026-12-22,fut_inst,0,2026-12-22T16:17:15+08:00,,TAIFEX:futContractsDateDown,0945d19859eb54eb627d9fe321f61f62c1f26853b2cacec2ce28ced6704d7308,false,2026-12-22T16:17:15+08:00,3,
 2026-12-22,fut_retail,0,2026-12-22T16:17:16+08:00,,TAIFEX:futContractsDateDown+futDataDown,aad086e5b4ab7b8aa4eed1ada402e75439b2858a2e57f3b4e69baba307163ee2,false,2026-12-22T16:17:16+08:00,3,
 2026-12-22,inst_spot,0,2026-12-22T15:22:18+08:00,,TWSE:BFI82U,9ae3f6c7f8b325777fad66ce9af288a5b45354668b2fbceca6ebce0c15ec697a,false,2026-12-22T15:22:18+08:00,3,
+2026-12-22,large_traders,0,2026-12-22T17:32:15+08:00,,TAIFEX:largeTraderFutDown（CSV 備援，OpenAPI 尚未更新到目標日）,41fdce5fd571cc4554067609b05570b44b335396e8dc13b932740b17a2451f13,false,2026-12-22T17:32:15+08:00,3,
 2026-12-22,opt_inst,0,2026-12-22T16:17:17+08:00,,FinMind:TaiwanOptionInstitutionalInvestors,016c04dbc6c0affb3d5aba1c7fbe038a85cc160c67a62df6aaab913e69e68f1e,false,2026-12-22T16:17:17+08:00,3,
 2026-12-22,opt_struct,0,2026-12-22T16:17:24+08:00,,TAIFEX:optDataDown+callsAndPutsDateDown,685c544ca939e3ea1801901bad78fcd833a16e3cc893ede6d0bcd0bdbf7bbe74,false,2026-12-22T16:17:24+08:00,3,
 2026-12-22,pc_ratio,0,2026-12-22T16:17:19+08:00,,derived:txo_oi（排除當日到期）,58a89f484ffd6245705d4b59d8d7592ca7ebd20a5e1b3469af73db5375b4f99d,false,2026-12-22T16:17:19+08:00,3,
@@ -467,4 +468,5 @@ date,item,rev,seen_at,pub_at,src,value_sha256,backfill,first_ok_at,hash_v,series
 2026-12-22,tx_day,0,2026-12-22T16:17:17+08:00,,TAIFEX:futDataDown,82bd233e38062a2dd41a0c3f6470bab9010efef08a6375f2e209a4520df8437c,false,2026-12-22T16:17:17+08:00,3,
 2026-12-22,tx_night,0,2026-12-22T05:12:25+08:00,,TAIFEX:futDataDown,87c4e9f7c4dcfeb6a29c5415013112ebc21076e08f3c0b27565af46b9d573f09,false,2026-12-22T05:12:25+08:00,3,
 2026-12-22,txo_oi,0,2026-12-22T16:17:19+08:00,,FinMind:TaiwanOptionDaily,9b8d3d3ee771cbe5c90dcd4b589666563f91805061db270b9fd228447048ae7b,false,2026-12-22T16:17:19+08:00,3,
+2026-12-22,usd_twd,0,2026-12-22T17:32:16+08:00,,FinMind:TaiwanExchangeRate,ebe40754b740809797b8edb5227ed6e748071380a27b6230eeb3c848c4a593c1,false,2026-12-22T17:32:16+08:00,3,
 2026-12-22,vix,0,2026-12-22T15:22:19+08:00,,FinMind:TaiwanOptionVix,883cdacdcd2f3b0bbc9d442dafb4c6e212fa22e78721cc032d59086e5f1a9ab8,false,2026-12-22T15:22:19+08:00,3,
