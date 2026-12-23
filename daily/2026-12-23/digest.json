@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-24T05:12:14+08:00",
- "snapshot_id": "c470ec4d",
+ "generated_at": "2026-12-24T06:02:14+08:00",
+ "snapshot_id": "788178c7",
  "calendar": {
   "tw_last": "2026-12-23",
   "tw_prev": "2026-12-22",
@@ -6311,80 +6311,21 @@
   },
   "us_index": {
    "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-22",
-    "v": {
-     "^GSPC": {
-      "close": 7318.07,
-      "chg_pct": -0.42,
-      "date": "2026-12-22"
-     },
-     "^IXIC": {
-      "close": 24745.98,
-      "chg_pct": -1.08,
-      "date": "2026-12-22"
-     },
-     "^DJI": {
-      "close": 49781.23,
-      "chg_pct": -0.04,
-      "date": "2026-12-22"
-     },
-     "^SOX": {
-      "close": 9662.63,
-      "chg_pct": -4.57,
-      "date": "2026-12-22"
-     }
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": null
   },
   "us_stock": {
    "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-22",
-    "v": {
-     "NVDA": {
-      "close": 134.93,
-      "chg_pct": -4.6,
-      "date": "2026-12-22"
-     },
-     "TSM": {
-      "close": 347.09,
-      "chg_pct": -3.06,
-      "date": "2026-12-22"
-     },
-     "AMD": {
-      "close": 475.64,
-      "chg_pct": -5.8,
-      "date": "2026-12-22"
-     },
-     "AVGO": {
-      "close": 388.94,
-      "chg_pct": -2.71,
-      "date": "2026-12-22"
-     },
-     "MU": {
-      "close": 773.91,
-      "chg_pct": -3.26,
-      "date": "2026-12-22"
-     }
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": null
   },
   "us_vix": {
-   "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-22",
-    "v": {
-     "close": 17.35,
-     "chg": 0.35
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": "2026-12-23",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "close": 17.28,
+    "chg": -0.07
+   },
+   "available_at": "2026-12-24T06:02:15+08:00"
   },
   "us_yield": {
    "asof": "2026-12-23",
@@ -6465,10 +6406,6 @@
   "clock_late": false,
   "series_errors": [],
   "token": "valid",
-  "notes": [
-   "taiex 修訂（rev 1）",
-   "inst_spot 修訂（rev 1）",
-   "vix 修訂（rev 1）"
-  ]
+  "notes": []
  }
 }
