@@ -1,24 +1,24 @@
 {
- "at": "2026-12-23T14:25:12+08:00",
+ "at": "2026-12-23T15:22:19+08:00",
  "D": "2026-12-23",
  "series": {
   "fm_mtx_inst": {
-   "fetched": 21,
+   "fetched": 24,
    "first": "2024-10-04",
-   "last": "2026-12-22",
-   "rows": 1617
+   "last": "2026-12-23",
+   "rows": 1620
   },
   "fm_mtx_daily": {
-   "fetched": 54,
+   "fetched": 63,
    "first": "2024-10-04",
-   "last": "2026-12-22",
-   "rows": 4147
+   "last": "2026-12-23",
+   "rows": 4156
   },
   "fm_tx_daily": {
-   "fetched": 42,
+   "fetched": 48,
    "first": "2023-03-22",
-   "last": "2026-12-22",
-   "rows": 5478
+   "last": "2026-12-23",
+   "rows": 5484
   },
   "fm_margin_total": {
    "fetched": 21,
@@ -27,10 +27,10 @@
    "rows": 14943
   },
   "fm_txo_inst": {
-   "fetched": 42,
+   "fetched": 48,
    "first": "2018-06-05",
-   "last": "2026-12-22",
-   "rows": 12498
+   "last": "2026-12-23",
+   "rows": 12504
   }
  }
 }
