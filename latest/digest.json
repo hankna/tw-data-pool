@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-25T07:42:26+08:00",
- "snapshot_id": "023bcb57",
+ "generated_at": "2026-12-26T05:12:11+08:00",
+ "snapshot_id": "a563f2d3",
  "calendar": {
   "tw_last": "2026-12-24",
   "tw_prev": "2026-12-23",
@@ -126,7 +126,7 @@
   "fut_inst": {
    "asof": "2026-12-24",
    "status": "ok",
-   "src": "TAIFEX:futContractsDateDown",
+   "src": "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate",
    "v": {
     "dealer": {
      "net_oi": -2671,
@@ -294,22 +294,36 @@
      "put": 57700
     }
    },
-   "xcheck": "n/a",
+   "xcheck": "match",
    "rev": 0,
    "available_at": "2026-12-24T16:17:17+08:00"
   },
   "pc_ratio": {
    "asof": "2026-12-24",
    "status": "ok",
-   "src": "derived:txo_oi（排除當日到期）",
+   "src": "TAIFEX:openapi/PutCallRatio",
    "v": {
     "oi_pct": 59.95,
-    "vol_pct": null,
+    "vol_pct": 125.24,
     "put_oi": 57700,
     "call_oi": 96253
    },
-   "rev": 0,
-   "available_at": "2026-12-24T16:17:17+08:00"
+   "rev": 1,
+   "available_at": "2026-12-26T05:12:19+08:00",
+   "prior": [
+    {
+     "v": {
+      "oi_pct": 59.95,
+      "vol_pct": null,
+      "put_oi": 57700,
+      "call_oi": 96253
+     },
+     "src": "derived:txo_oi（排除當日到期）",
+     "status": "ok",
+     "available_at": "2026-12-24T16:17:17+08:00",
+     "rev": 0
+    }
+   ]
   },
   "large_traders": {
    "asof": "2026-12-24",
@@ -336,14 +350,14 @@
   "vix": {
    "asof": "2026-12-24",
    "status": "ok",
-   "src": "TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt",
+   "src": "FinMind:TaiwanOptionVix",
    "v": {
     "close": 37.88,
-    "close_1min_avg": 37.89,
+    "close_1min_avg": null,
     "chg": -1.26
    },
-   "rev": 1,
-   "available_at": "2026-12-25T05:12:25+08:00",
+   "rev": 2,
+   "available_at": "2026-12-26T05:12:21+08:00",
    "prior": [
     {
      "v": {
@@ -354,6 +368,17 @@
      "src": "FinMind:TaiwanOptionVix",
      "status": "ok",
      "available_at": "2026-12-24T15:22:20+08:00"
+    },
+    {
+     "v": {
+      "close": 37.88,
+      "close_1min_avg": 37.89,
+      "chg": -1.26
+     },
+     "src": "TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt",
+     "status": "ok",
+     "available_at": "2026-12-25T05:12:25+08:00",
+     "rev": 1
     }
    ]
   },
@@ -6553,6 +6578,9 @@
   "clock_late": false,
   "series_errors": [],
   "token": "valid",
-  "notes": []
+  "notes": [
+   "pc_ratio 修訂（rev 1）",
+   "vix 修訂（rev 2）"
+  ]
  }
 }
