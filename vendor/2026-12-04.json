@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-04",
+  "generated_at": "2026-12-04T07:46:16Z",
+  "sources": [
+    {
+      "source": "華南期貨",
+      "report_name": "期貨選擇權日報",
+      "account": "@hsu9351",
+      "post_url": null,
+      "captured_at": "2026-12-04T07:46:16Z",
+      "status": "missing",
+      "fields": {},
+      "note": "非官方，券商自算／整理，不可當官方統計數字引用；本次執行環境沒有雲端瀏覽器工具（mcp__remote-browser__ 系列不存在），WebFetch 對未出現過的網址需要即時使用者核准，但排程為無人值守執行，核准請求逾時未獲回應，因此無法讀取 Threads 頁面，非券商未發文或抓錯貼文"
+    },
+    {
+      "source": "統一期貨",
+      "report_name": "盤後籌碼快報",
+      "account": "@wang.sisters",
+      "post_url": null,
+      "captured_at": "2026-12-04T07:46:16Z",
+      "status": "missing",
+      "fields": {},
+      "note": "非官方，券商自算／整理，不可當官方統計數字引用；本次執行環境沒有雲端瀏覽器工具（mcp__remote-browser__ 系列不存在），WebFetch 對未出現過的網址需要即時使用者核准，但排程為無人值守執行，核准請求逾時未獲回應，因此無法讀取 Threads 頁面，非券商未發文或抓錯貼文"
+    }
+  ]
+}
