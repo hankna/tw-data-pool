@@ -556,4 +556,5 @@ date,item,rev,seen_at,pub_at,src,value_sha256,backfill,first_ok_at,hash_v,series
 2026-12-28,usd_twd,0,2026-12-28T17:32:13+08:00,,FinMind:TaiwanExchangeRate,88b6bba86f676fb3434ee54c19fa63615f2dabe37dd4091829b8cb2a1bfd7b1d,false,2026-12-28T17:32:13+08:00,3,
 2026-12-28,vix,0,2026-12-28T15:22:20+08:00,,FinMind:TaiwanOptionVix,ef9e06a4ee004ce53f12585563447d0b1ba011ae42a331e6e73da0a08aea4bc9,false,2026-12-28T15:22:20+08:00,3,
 2026-12-28,vix,1,2026-12-29T05:12:23+08:00,,TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt,8efaaa917a99bb69ff8723418c61269b9d32447130cb078539f14148c588e052,false,2026-12-28T15:22:20+08:00,3,
+2026-12-29,sector_idx,0,2026-12-29T14:12:20+08:00,,TWSE:MI_INDEX,2e842a43b528a4f55b9591b7e96df819d1232ab68f4f3bfd7a7ab0bb0c74c242,false,2026-12-29T14:12:20+08:00,3,
 2026-12-29,tx_night,0,2026-12-29T05:12:25+08:00,,TAIFEX:futDataDown,8d5cab3e2070b60df6ccdc5410e0b4913ba9eaa3f26cc685ebf57baab43be2a9,false,2026-12-29T05:12:25+08:00,3,
