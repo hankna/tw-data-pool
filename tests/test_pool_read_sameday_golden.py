@@ -19,4 +19,7 @@ def test_same_day_output_identical_to_pre_dp2(name):
     exp = json.loads((GOLD / f"{name}.json").read_text("utf-8"))
     got = json.loads(json.dumps(sc.run_one(pool_read, name), ensure_ascii=False, sort_keys=True))
     assert all("prior" not in e for e in got["out"]["items"].values())       # 修訂前版本不得帶出（覆核 #47 指正 5）
+    for e in got["out"]["items"].values():      # 標準答案產生後才加的欄位：讀穿的值帶取得時間，其餘照舊逐字相同
+        if e.get("via") == "direct":
+            assert e.pop("available_at")
     assert got == exp

@@ -178,7 +178,7 @@ logs/health.json                        每週產生：各項目公布時間分�
 讀取程式的行為：
 
 - 用 `gh api`（raw）讀 data 分支的 `latest/digest.json`；失敗改用 `git fetch --depth 1 origin data`。
-- 依 profile 判斷每個項目的 `asof` 是否符合報告需要的日期。不符合、`pending`、`missing`，或整份 digest 的 `generated_at` 超過 26 小時，就對這些項目啟動讀穿：匯入 `pool/` 的來源程式直接抓，結果標 `via: direct`。
+- 依 profile 判斷每個項目的 `asof` 是否符合報告需要的日期。不符合、`pending`、`missing`，或整份 digest 的 `generated_at` 超過 26 小時，就對這些項目啟動讀穿：匯入 `pool/` 的來源程式直接抓，結果標 `via: direct`，並以抓完當下的時鐘記 `available_at`（2026-12-29 起），報告端才判斷得出是不是截稿前取得。
 - 結束碼：0＝全部來自資料池；1＝部分讀穿補齊；2＝仍有缺項；3＝完全失敗（報告退回現行做法）。
 - 報告不寫入資料池，也不重抓 `ok` 的項目。
 - 資料年齡為負（`latest` 的產生時間晚於報告時間）的快照拒用，比照過期處理，它的健康狀態也不沿用（2026-12-15 DP-2）。其餘當日行為由 `tests/test_pool_read_sameday_golden.py` 鎖住：七個情境的完整輸出和 DP-2 之前的讀取程式逐字相同。
