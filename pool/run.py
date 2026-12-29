@@ -203,7 +203,7 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
                           and _same_num(old_n.get("day_close"), row.get("day_close"))
                           and old_n.get("ref") == str(row.get("ref")) and old_n.get("first_ok_at"))
                 row["first_ok_at"] = (old_n["first_ok_at"] if same_n
-                                      else (wall_iso or cal_mod.now_tw().isoformat(timespec="seconds")))
+                                      else (wall_iso or cal_mod.now_tw().isoformat()))
                 store.upsert("tx_night_close", [row])
         except Exception as ex:  # noqa: BLE001
             _fail("tx_night_close", ex)
@@ -212,7 +212,7 @@ def update_series(store: Store, items: dict, side: dict, now_iso: str, wall_iso:
             # first_ok_at 用實際時鐘（--date 補跑時 now 是該日 18:00 的視角，不能拿來當取得時間），同一筆值重寫時保留第一次
             old = next((r for r in store.rows("tx_final") if r["date"] == e["asof"]), None)
             same = old and old["contract"] == str(f["contract"]) and _same_num(old["settle"], f["settle"]) and old.get("first_ok_at")
-            first = old["first_ok_at"] if same else (wall_iso or cal_mod.now_tw().isoformat(timespec="seconds"))
+            first = old["first_ok_at"] if same else (wall_iso or cal_mod.now_tw().isoformat())
             store.upsert("tx_final", [{"date": e["asof"], "contract": f["contract"], "settle": f["settle"], "src": e.get("src", ""),
                                        "first_ok_at": first}])
         except Exception as ex:  # noqa: BLE001
@@ -266,7 +266,8 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
     clock：實際時鐘（測試注入用；預設台灣時間 now_tw）。可用時間一律取實際時鐘，不用視角時間 now。"""
     t0 = time.time()
     clock = clock or cal_mod.now_tw
-    wall = lambda: clock().isoformat(timespec="seconds")   # noqa: E731
+    # 保留小數秒：截到整秒會把 16:40:00.9 記成 16:40:00，截稿後才拿到的值被當成準時
+    wall = lambda: clock().isoformat()   # noqa: E731
     cat = catalog or dg.load_catalog()
     policy = cat.get("source_policy", "official_first")
     cal_notes: list = []
