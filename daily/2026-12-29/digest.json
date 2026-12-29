@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-30T06:02:23+08:00",
- "snapshot_id": "ed2dfe11",
+ "generated_at": "2026-12-30T07:12:13+08:00",
+ "snapshot_id": "8b018554",
  "calendar": {
   "tw_last": "2026-12-29",
   "tw_prev": "2026-12-28",
@@ -6376,12 +6376,65 @@
    "available_at": "2026-12-29T21:22:13+08:00"
   },
   "us_index": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-29",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "^GSPC": {
+     "close": 7394.96,
+     "chg_pct": -0.32,
+     "date": "2026-12-29"
+    },
+    "^IXIC": {
+     "close": 25013.24,
+     "chg_pct": -0.31,
+     "date": "2026-12-29"
+    },
+    "^DJI": {
+     "close": 50417.67,
+     "chg_pct": -0.13,
+     "date": "2026-12-29"
+    },
+    "^SOX": {
+     "close": 9684.41,
+     "chg_pct": -1.43,
+     "date": "2026-12-29"
+    }
+   },
+   "available_at": "2026-12-30T07:12:15.787101+08:00"
   },
   "us_stock": {
-   "status": "pending",
-   "asof": null
+   "asof": "2026-12-29",
+   "status": "ok",
+   "src": "FinMind:USStockPrice",
+   "v": {
+    "NVDA": {
+     "close": 141.16,
+     "chg_pct": -0.49,
+     "date": "2026-12-29"
+    },
+    "TSM": {
+     "close": 344.94,
+     "chg_pct": -0.89,
+     "date": "2026-12-29"
+    },
+    "AMD": {
+     "close": 479.53,
+     "chg_pct": -0.95,
+     "date": "2026-12-29"
+    },
+    "AVGO": {
+     "close": 402.59,
+     "chg_pct": -0.38,
+     "date": "2026-12-29"
+    },
+    "MU": {
+     "close": 728.55,
+     "chg_pct": -2.37,
+     "date": "2026-12-29"
+    }
+   },
+   "available_at": "2026-12-30T07:12:18.047897+08:00"
   },
   "us_vix": {
    "asof": "2026-12-29",
