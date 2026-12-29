@@ -20,9 +20,11 @@ def _open(ctx, name):
 
 
 def _check_date(rows, D, what):
-    if not rows or str(rows[0].get("Date")) != ymd(D):
-        got = rows[0].get("Date") if rows else None
-        raise NotYet(f"期交所 {what} 最新為 {got}，尚未公布 {iso(D)}")
+    """整份都要是目標日。只看第一列不夠：更新途中新舊日期可能混在同一份，會把昨天的部位當成今天的。
+    有一列不是就當成還沒公布完，由呼叫端改讀備援來源。"""
+    days = {str(r.get("Date")) for r in rows or []}
+    if days != {ymd(D)}:
+        raise NotYet(f"期交所 {what} 的日期為 {'、'.join(sorted(days)) or None}，尚未公布 {iso(D)}")
 
 
 def _i(s):
@@ -206,8 +208,11 @@ def pc_ratio(ctx):
 def _large_open(ctx, D):
     rows = ctx.cached(("tfx", "ltf"), lambda: ctx.http.json(OPEN + "OpenInterestOfLargeTradersFutures"))
     _check_date(rows, D, "大額交易人")
-    return {r["TypeOfTraders"]: [r["Top5Buy"], r["Top5Sell"], r["Top10Buy"], r["Top10Sell"], r["OIOfMarket"]]
+    pick = {r["TypeOfTraders"]: [r["Top5Buy"], r["Top5Sell"], r["Top10Buy"], r["Top10Sell"], r["OIOfMarket"]]
             for r in rows if r["Contract"] == "TX" and r["SettlementMonth"] == "999912"}
+    if set(pick) != {"0", "1"}:
+        raise NotYet(f"期交所大額交易人 {iso(D)} 的 TX 全部月份還沒到齊")
+    return pick
 
 
 def _large_csv(ctx, D):

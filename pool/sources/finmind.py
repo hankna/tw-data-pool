@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 from ..util import NotYet, SourceError, num, rnd, iso, parse_date
+from .tpex import change_pct
 
 _B = 1e8
 
@@ -39,14 +40,9 @@ def tpex(ctx):
     rows = _sorted(_rows(ctx, "TaiwanStockPrice", "TPEx", D - dt.timedelta(days=20), D + dt.timedelta(days=1)))
     r = _need(rows, D, "TPEx")[0]
     close, spread = r["close"], r["spread"]
-    if not spread:
-        # FinMind 收盤後常先給收盤價、漲跌暫填 0，之後才補正（2026-12-22、12-28、12-29）。寫 0 時改用同一份回應裡
-        # 前一交易日的收盤重算；兩日收盤真的相同，算出來仍是 0。前一交易日那列不在就不猜，算尚未取得，改問櫃買中心
-        prev = next((x["close"] for x in rows if x["date"] == ctx.cal.get("tw_prev")), None)
-        if not prev:
-            raise NotYet(f"FinMind TPEx {iso(D)} 漲跌為 0，且沒有前一交易日收盤可核對")
-        spread = close - prev
-    return {"close": close, "chg_pct": rnd(spread / (close - spread) * 100)}, D
+    # 零漲跌需要前收；已公布非零漲跌、有前收時也一起核對。
+    prev = next((x["close"] for x in rows if x["date"] == ctx.cal.get("tw_prev")), None)
+    return {"close": close, "chg_pct": change_pct(close, spread, prev)}, D
 
 
 def inst_spot(ctx):

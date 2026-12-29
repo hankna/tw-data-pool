@@ -541,7 +541,7 @@ def main(argv=None, http=None) -> int:
             # 讀穿的值也要有取得時間（抓完當下的時鐘，與 pool/run.py 的 seen 同義），報告端才能判斷是不是截稿前拿到。
             # 來源函式自己標的時間不沿用；--now 是測試視角，直接用視角時間
             got_at = now if a.now else cal_mod.now_tw()
-            out_items[name] = {**r, "via": "direct", "available_at": got_at.isoformat(timespec="seconds")}
+            out_items[name] = {**r, "via": "direct", "available_at": got_at.isoformat()}
             (opt_direct if name in optional else via_direct).append(name)
         else:
             old = e if (e and e.get("status") in DONE) else None
