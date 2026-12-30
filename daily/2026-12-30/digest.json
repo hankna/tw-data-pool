@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-31T05:12:14+08:00",
- "snapshot_id": "4a9cc9c1",
+ "generated_at": "2026-12-31T06:02:15+08:00",
+ "snapshot_id": "b399b52e",
  "calendar": {
   "tw_last": "2026-12-30",
   "tw_prev": "2026-12-29",
@@ -6161,80 +6161,15 @@
   },
   "us_index": {
    "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-29",
-    "v": {
-     "^GSPC": {
-      "close": 7394.96,
-      "chg_pct": -0.32,
-      "date": "2026-12-29"
-     },
-     "^IXIC": {
-      "close": 25013.24,
-      "chg_pct": -0.31,
-      "date": "2026-12-29"
-     },
-     "^DJI": {
-      "close": 50417.67,
-      "chg_pct": -0.13,
-      "date": "2026-12-29"
-     },
-     "^SOX": {
-      "close": 9684.41,
-      "chg_pct": -1.43,
-      "date": "2026-12-29"
-     }
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": null
   },
   "us_stock": {
    "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-29",
-    "v": {
-     "NVDA": {
-      "close": 141.16,
-      "chg_pct": -0.49,
-      "date": "2026-12-29"
-     },
-     "TSM": {
-      "close": 344.94,
-      "chg_pct": -0.89,
-      "date": "2026-12-29"
-     },
-     "AMD": {
-      "close": 479.53,
-      "chg_pct": -0.95,
-      "date": "2026-12-29"
-     },
-     "AVGO": {
-      "close": 402.59,
-      "chg_pct": -0.38,
-      "date": "2026-12-29"
-     },
-     "MU": {
-      "close": 728.55,
-      "chg_pct": -2.37,
-      "date": "2026-12-29"
-     }
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": null
   },
   "us_vix": {
    "status": "pending",
-   "asof": null,
-   "prev": {
-    "asof": "2026-12-29",
-    "v": {
-     "close": 15.78,
-     "chg": 0.35
-    },
-    "src": "FinMind:USStockPrice"
-   }
+   "asof": null
   },
   "us_yield": {
    "asof": "2026-12-30",
@@ -6315,10 +6250,6 @@
   "clock_late": false,
   "series_errors": [],
   "token": "valid",
-  "notes": [
-   "taiex 修訂（rev 1）",
-   "inst_spot 修訂（rev 1）",
-   "vix 修訂（rev 1）"
-  ]
+  "notes": []
  }
 }
