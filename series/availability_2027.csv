@@ -1,0 +1,2 @@
+date,item,rev,seen_at,pub_at,src,value_sha256,backfill,first_ok_at,hash_v,series_sha256
+2027-01-04,tx_night,0,2027-01-01T05:12:23.018502+08:00,,TAIFEX:futDataDown,81fe869b85b50c2165e6b2259427cd46e2cd6e7c00d6d71140b88cca59df68d2,false,2027-01-01T05:12:23.018502+08:00,3,
