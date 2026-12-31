@@ -71,15 +71,15 @@ def parse_legs(text: str) -> dict:
     """拒絕同日同身份的短列、無效列及重複列；逐日驗證。"""
     out, bad = {}, set()
     for r in csv.reader(io.StringIO(text)):
-        if len(r) < 3 or r[1].strip() != "臺股期貨" or r[2].strip() not in WHO:
+        if len(r) < 2 or r[1].strip() != "臺股期貨":
             continue
         try:
             d = _day(r[0])
         except ValueError:
             continue
-        who = WHO[r[2].strip()]
+        who = WHO.get(r[2].strip()) if len(r) > 2 else None
         try:
-            if len(r) < 14:
+            if who is None or len(r) < 14:
                 raise SourceError("欄位缺漏")
             pair = _lots(r[9]), _lots(r[11])
             if pair[0] - pair[1] != _integer(r[13], signed=True) or who in out.get(d, {}):
@@ -129,6 +129,8 @@ def ensure_legs(http, store, D: dt.date, status=None) -> str | None:
         status["legs_raw_sha256"] = hashlib.sha256(raw).hexdigest()
         got = parse_legs(raw.decode("big5", "strict"))
         fill = [d for d in lack if d in got and {w: a-b for w, (a,b) in got[d].items()} == want[d]]
+        if net_sha != _sha_file(store, "fut_oi"):      # 抓取期間淨額被改過，就不能拿舊淨額當依據寫檔
+            raise SourceError("抓取期間 fut_oi 變動")
         if fill:
             rows = [r for r in old if r["date"] not in fill]
             rows += [dict(zip(LEG_COLS, (d, "TX", w, *got[d][w]))) for d in fill for w in WHO.values()]
@@ -192,11 +194,18 @@ def ensure_settle(http, store, D: dt.date, status=None) -> str | None:
     return f"{SETTLE} 尚無 {'、'.join(missing)} 的實際結算日" if missing else None
 
 
+def _receipt(p, status):
+    _atomic_write(p, json.dumps(status, ensure_ascii=False, sort_keys=True) + "\n")
+
+
 def ensure(http, store, D: dt.date) -> list:
     http = copy.copy(http)                # 只影響這兩個請求：短逾時、不重試，其他項目照原設定
     http.timeout, http.retries = TIMEOUT, 0
     out = []
     status = {"schema":"h6-source/1","through":iso(D),"legs_verified_dates":[],"settle_verified_contracts":[]}
+    p = store.root / "logs" / "tx_legs.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    _receipt(p, dict(status, problems=["本輪核對未完成"]))    # 先換成未查證的收據，中途任何例外都不會留下上一輪的
     for name, fn in ((LEGS, ensure_legs), (SETTLE, ensure_settle)):
         try:
             said = fn(http, store, D, status)
@@ -206,18 +215,17 @@ def ensure(http, store, D: dt.date) -> list:
         if said:
             out.append(said)
             print(f"[H6 資料] {said}", file=sys.stderr)
-    p = store.root / "logs" / "tx_legs.json"
     status["checked_at"] = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat()
-    status["files"] = {n+".csv": hashlib.sha256(store._path(n).read_bytes()).hexdigest() if store._path(n).exists() else None
-                       for n in (LEGS, SETTLE, ADJUSTED, "fut_oi")}
+    bound = (LEGS, SETTLE, ADJUSTED, "fut_oi")
+    status["files"] = {n+".csv": _sha_file(store, n) for n in bound}
     for key, names in (("legs_verified_dates", {"legs_expected_sha256":LEGS,"fut_expected_sha256":"fut_oi"}),
                        ("settle_verified_contracts",{"settle_expected_sha256":SETTLE,"adjusted_expected_sha256":ADJUSTED})):
         if status[key] and any(status.get(k) != status["files"][n+".csv"] for k,n in names.items()):
             status[key] = []
             out.append(f"{key} 核對期間輸出檔變動")
+    if status["files"] != {n+".csv": _sha_file(store, n) for n in bound}:
+        status["legs_verified_dates"], status["settle_verified_contracts"] = [], []
+        out.append("核對期間檔案變動")
     status["problems"] = out
-    text = json.dumps(status, ensure_ascii=False, sort_keys=True) + "\n"
-    if not p.exists() or p.read_text("utf-8") != text:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(p, text)
+    _receipt(p, status)
     return out

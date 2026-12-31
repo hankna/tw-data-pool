@@ -127,3 +127,58 @@ def test_slow_source_cannot_hold_up_the_run(tmp_path, monkeypatch):
     http._opener = Slow()
     assert len(T.ensure(http, st, D)) == 2 and clock[0] <= 25
     assert (http.timeout, http.retries) == (40, 2)
+
+
+@pytest.mark.parametrize("row", ["2026/12/29,臺股期貨", "2026/12/29,臺股期貨,", "2026/12/29,臺股期貨,其他,1,1,1,1,1,1,1,1,1,1,1,1"])
+def test_unidentified_row_drops_that_day(row):
+    """Codex #55：合法三列之後混進缺身份或身份不明的臺股期貨列，當天整天不收。"""
+    got = T.parse_legs(LEGS.decode("big5") + "\n" + row + "\n")
+    assert set(got) == {"2026-12-28"}
+
+
+def test_net_changed_while_fetching_writes_nothing(tmp_path):
+    st = make(tmp_path)
+
+    class Late(Fake):
+        def bytes(self, url, **k):
+            if url == T.LEGS_URL:
+                st.upsert("fut_oi", [dict(date="2026-12-29", foreign_net_oi=-101993, trust_net_oi=101311, dealer_net_oi=-4364)])
+            return super().bytes(url, **k)
+    T.ensure(Late(), st, D)
+    assert not legs(st) and receipt(st)["legs_verified_dates"] == []
+
+
+def receipt(st):
+    import json
+    return json.loads((st.root / "logs" / "tx_legs.json").read_text("utf-8"))
+
+
+def test_crash_never_leaves_the_previous_receipt(tmp_path, monkeypatch):
+    st = make(tmp_path)
+    T.ensure(Fake(), st, D)
+    assert receipt(st)["legs_verified_dates"]
+    real = T._sha_file
+
+    def gone(store, name):
+        if name == T.SETTLE:
+            raise FileNotFoundError(name)
+        return real(store, name)
+    monkeypatch.setattr(T, "_sha_file", gone)
+    with pytest.raises(FileNotFoundError):
+        T.ensure(Fake(), st, D)
+    r = receipt(st)
+    assert r["legs_verified_dates"] == r["settle_verified_contracts"] == [] and r["problems"]
+
+
+def test_file_changed_during_final_check_clears_the_receipt(tmp_path, monkeypatch):
+    st, real = make(tmp_path), T._sha_file
+
+    def late(store, name):
+        got = real(store, name)
+        if name == T.ADJUSTED:                          # 前面的檔案都讀完雜湊了，口數檔才被改寫
+            p = store._path(T.LEGS)
+            p.write_text(p.read_text("utf-8").replace("5134", "5135"), "utf-8")
+        return got
+    monkeypatch.setattr(T, "_sha_file", late)
+    assert "核對期間檔案變動" in T.ensure(Fake(), st, D)
+    assert receipt(st)["legs_verified_dates"] == []
