@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2026-12-31T14:12:13+08:00",
- "snapshot_id": "b9462765",
+ "generated_at": "2026-12-31T14:25:15+08:00",
+ "snapshot_id": "93f0e563",
  "calendar": {
   "tw_last": "2026-12-31",
   "tw_prev": "2026-12-30",
@@ -10,8 +10,11 @@
  },
  "items": {
   "taiex": {
-   "status": "pending",
-   "asof": null
+   "status": "missing",
+   "asof": null,
+   "notes": [
+    "FinMind：SourceError：加權成交金額過小"
+   ]
   },
   "sector_idx": {
    "asof": "2026-12-31",
@@ -251,11 +254,15 @@
   "vix_rank": null
  },
  "health": {
-  "alert": false,
-  "bad": [],
+  "alert": true,
+  "bad": [
+   "taiex"
+  ],
   "clock_late": false,
   "series_errors": [],
   "token": "valid",
-  "notes": []
+  "notes": [
+   "taiex：missing"
+  ]
  }
 }
