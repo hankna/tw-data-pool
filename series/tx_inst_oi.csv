@@ -83,3 +83,6 @@ date,contract,identity,long_oi,short_oi
 2026-12-30,TX,foreign,4192,108744
 2026-12-30,TX,trust,104239,3568
 2026-12-30,TX,dealer,1715,5131
+2026-12-31,TX,foreign,5063,107973
+2026-12-31,TX,trust,103910,3593
+2026-12-31,TX,dealer,1495,5069
