@@ -202,8 +202,8 @@ def ensure(http, store, D: dt.date) -> list:
     out = []
     status = {"schema":"h6-source/1","through":iso(D),"legs_verified_dates":[],"settle_verified_contracts":[]}
     p = store.root / "logs" / "tx_legs.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
     try:                                  # 第一步就換成未查證的收據，之後任何例外都不會留下上一輪的
+        p.parent.mkdir(parents=True, exist_ok=True)
         _receipt(p, dict(status, problems=["本輪核對未完成"]))
     except OSError:
         p.unlink(missing_ok=True)
