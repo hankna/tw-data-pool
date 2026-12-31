@@ -199,13 +199,17 @@ def _receipt(p, status):
 
 
 def ensure(http, store, D: dt.date) -> list:
-    http = copy.copy(http)                # 只影響這兩個請求：短逾時、不重試，其他項目照原設定
-    http.timeout, http.retries = TIMEOUT, 0
     out = []
     status = {"schema":"h6-source/1","through":iso(D),"legs_verified_dates":[],"settle_verified_contracts":[]}
     p = store.root / "logs" / "tx_legs.json"
     p.parent.mkdir(parents=True, exist_ok=True)
-    _receipt(p, dict(status, problems=["本輪核對未完成"]))    # 先換成未查證的收據，中途任何例外都不會留下上一輪的
+    try:                                  # 第一步就換成未查證的收據，之後任何例外都不會留下上一輪的
+        _receipt(p, dict(status, problems=["本輪核對未完成"]))
+    except OSError:
+        p.unlink(missing_ok=True)
+        raise
+    http = copy.copy(http)                # 只影響這兩個請求：短逾時、不重試，其他項目照原設定
+    http.timeout, http.retries = TIMEOUT, 0
     for name, fn in ((LEGS, ensure_legs), (SETTLE, ensure_settle)):
         try:
             said = fn(http, store, D, status)

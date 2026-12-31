@@ -182,3 +182,22 @@ def test_file_changed_during_final_check_clears_the_receipt(tmp_path, monkeypatc
     monkeypatch.setattr(T, "_sha_file", late)
     assert "核對期間檔案變動" in T.ensure(Fake(), st, D)
     assert receipt(st)["legs_verified_dates"] == []
+
+
+def test_failure_before_fetching_never_leaves_the_previous_receipt(tmp_path, monkeypatch):
+    class NoCopy(Fake):
+        def __copy__(self):
+            raise RuntimeError("初始化失敗")
+    st = make(tmp_path)
+    T.ensure(Fake(), st, D)
+    with pytest.raises(RuntimeError):
+        T.ensure(NoCopy(), st, D)
+    assert receipt(st)["legs_verified_dates"] == []
+    T.ensure(Fake(), st, D)
+
+    def full(*_):
+        raise OSError("磁碟已滿")
+    monkeypatch.setattr(T, "_receipt", full)
+    with pytest.raises(OSError):
+        T.ensure(Fake(), st, D)
+    assert not (st.root / "logs" / "tx_legs.json").exists()
