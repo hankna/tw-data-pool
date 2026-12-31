@@ -205,7 +205,7 @@ def ensure(http, store, D: dt.date) -> list:
     try:                                  # 第一步就換成未查證的收據，之後任何例外都不會留下上一輪的
         p.parent.mkdir(parents=True, exist_ok=True)
         _receipt(p, dict(status, problems=["本輪核對未完成"]))
-    except OSError:
+    except Exception:
         p.unlink(missing_ok=True)
         raise
     http = copy.copy(http)                # 只影響這兩個請求：短逾時、不重試，其他項目照原設定

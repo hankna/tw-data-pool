@@ -203,14 +203,15 @@ def test_failure_before_fetching_never_leaves_the_previous_receipt(tmp_path, mon
     assert not (st.root / "logs" / "tx_legs.json").exists()
 
 
-def test_directory_failure_removes_the_previous_receipt(tmp_path, monkeypatch):
+@pytest.mark.parametrize("error", [OSError, RuntimeError])
+def test_directory_failure_removes_the_previous_receipt(tmp_path, monkeypatch, error):
     st = make(tmp_path)
     T.ensure(Fake(), st, D)
 
     def broken(*_, **__):
-        raise OSError("暫時性讀寫錯誤")
+        raise error("暫時性錯誤")
     monkeypatch.setattr(Path, "mkdir", broken)
-    with pytest.raises(OSError):
+    with pytest.raises(error):
         T.ensure(Fake(), st, D)
     monkeypatch.undo()
     assert not (st.root / "logs" / "tx_legs.json").exists()
