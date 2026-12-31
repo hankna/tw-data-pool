@@ -116,6 +116,9 @@ daily/2026-11-20/digest.json            每次有變動就覆蓋當日這一份
 series/taiex_daily.csv                  date,open,high,low,close,turnover_bn
 series/inst_daily.csv                   date,foreign_bn,trust_bn,dealer_bn,total_bn
 series/fut_oi.csv                       date,foreign_net_oi,trust_net_oi,dealer_net_oi
+series/tx_inst_oi.csv                   date,contract,identity,long_oi,short_oi（三大法人大台多空分開口數，一天三列；淨額和 fut_oi 相同才寫，缺的日子自動補最近 40 個交易日）
+series/tx_settle.csv                    date,contract,scheduled,settle（期交所公布的月契約實際最後結算日；scheduled＝第三個星期三）
+series/tx_settle_adjusted.csv           同上，只留 date 和 scheduled 不同的列；只有欄名＝查過、沒有調整
 series/fut_flow.csv                     date,buy_lots,buy_k,sell_lots,sell_k,net_oi（外資臺股期貨；首次自動回補約兩年）
 series/retail_daily.csv                 date,tx_inst_net,tx_oi,tx_retail_pct,mtx_inst_net,mtx_oi,mtx_retail_pct,tmf_inst_net,tmf_oi,tmf_retail_pct（首次自動回補約一年；tx 為 2026-12-03 新增）
 series/fm_mtx_inst.csv                  date,futures_id,institutional_investors,long_open_interest_balance_volume,short_open_interest_balance_volume（FinMind 原樣，Sponsor 權杖鏡像約 800 天，判決層用）

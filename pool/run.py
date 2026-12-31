@@ -10,7 +10,7 @@ import math
 import sys
 import time
 from pathlib import Path
-from . import calendar as cal_mod, digest as dg, fm_mirror, history, idx_weights
+from . import calendar as cal_mod, digest as dg, fm_mirror, history, idx_weights, tx_legs
 from .derive import derive
 from .optstruct import series_row as _opt_row
 from .http import Http
@@ -385,6 +385,11 @@ def run(http, store: Store, now: dt.datetime, *, only=None, force=False, recheck
         fm_mirror.ensure(http, store, parse_date(cal["tw_last"]), sleep=getattr(http, "pause", 1.0))
     except Exception as e:  # noqa: BLE001
         print(f"[鏡像] 例外：{type(e).__name__}", file=sys.stderr)
+    # 盤前信 H6 要的大台多空口數與調整結算日：缺了才抓，失敗只記在 logs/tx_legs.json，不影響其他項目
+    try:
+        tx_legs.ensure(http, store, parse_date(cal["tw_last"]))
+    except Exception as e:  # noqa: BLE001
+        print(f"[H6 資料] 例外：{type(e).__name__}：{str(e)[:80]}", file=sys.stderr)
     txd = items.get("tx_day", {})
     settle = txd.get("v", {}).get("settle") if txd.get("status") in DONE and txd.get("asof") == cal["tw_last"] else None
     derived["fi_cost"] = history.fi_cost(store.rows("fut_flow"), cal["tw_last"], settle)
