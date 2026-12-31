@@ -48,7 +48,8 @@ def test_full_backfill_then_incremental(tmp_path):
     assert len({r["institutional_investors"] for r in inst}) == 3 and "long_deal_volume" not in inst[0]
     assert s["series"]["fm_mtx_daily"]["last"] == "2026-12-10"
     old3 = {"TaiwanFuturesInstitutionalInvestors", "TaiwanFuturesDaily"}           # 原本的三組（12/18 另加兩組，另有測試）
-    n_full = len([1 for p, _ in h.calls if p["dataset"] in old3])
+    hist_end = fm_mirror.ARCHIVES["fm_tx_daily_hist"][4]
+    n_full = len([1 for p, _ in h.calls if p["dataset"] in old3 and p["end_date"] > hist_end])
     assert n_full == 5 + 5 + 8                                                       # 182 天一段
     # 隔一天：只從最後一天往前 10 天重抓，每組一次請求
     h.calls.clear()
@@ -129,3 +130,30 @@ def test_margin_and_txo_mirrors_backfill_long_history(tmp_path):
     new = [c for c in h.calls[n0:] if c[0]["dataset"] == "TaiwanStockTotalMarginPurchaseShortSale"]
     assert len(new) == 1 and new[0][0]["start_date"] >= "2026-11-30"
     assert all("tok-secret" not in json.dumps(v) for v in json.load(open(tmp_path / "logs" / "fm_mirror.json"))["series"].values())
+
+
+def test_tx_history_archive_is_fetched_once_and_never_again(tmp_path, monkeypatch):
+    """2026-12-31：2005-01-01～2023-03-21 的台指期日資料一次抓齊，之後每輪都不再請求，也不被修剪。"""
+    monkeypatch.setattr(fm_mirror, "MIRRORS", {k: v for k, v in fm_mirror.MIRRORS.items() if v[1]})   # 假連線只認有 data_id 的
+    st, h = Store(tmp_path), _Http()
+    s = fm_mirror.ensure(h, st, dt.date(2026, 12, 10), sleep=0)
+    _, _, cols, a, b = fm_mirror.ARCHIVES["fm_tx_daily_hist"]
+    hist = st.rows("fm_tx_daily_hist")
+    assert hist[0]["date"] >= a and hist[0]["date"] < "2005-01-10" and hist[-1]["date"] <= b
+    assert {r["trading_session"] for r in hist} == {"position"} and all("/" not in r["contract_date"] for r in hist)
+    assert list(hist[0]) == cols and s["series"]["fm_tx_daily_hist"]["rows"] == len(hist)
+    calls = [p for p, _ in h.calls if p["dataset"] == "TaiwanFuturesDaily" and p["end_date"] <= b]
+    assert calls and all(hd == {"Authorization": "Bearer tok-secret"} for _, hd in h.calls)
+    h.calls.clear()
+    s2 = fm_mirror.ensure(h, st, dt.date(2026, 12, 11), sleep=0)
+    assert not [p for p, _ in h.calls if p["dataset"] == "TaiwanFuturesDaily" and p["end_date"] <= b]   # 不再請求
+    assert s2["series"]["fm_tx_daily_hist"]["kept"] is True and st.rows("fm_tx_daily_hist") == hist
+
+
+def test_tx_history_archive_writes_nothing_when_rejected(tmp_path):
+    """被拒或沒權杖時不寫半份歷史檔，下一輪再試。"""
+    st = Store(tmp_path)
+    fm_mirror.ensure(_Http(fail={"status": 402, "msg": "x"}), st, dt.date(2026, 12, 10), sleep=0)
+    assert st.rows("fm_tx_daily_hist") == [] and not (tmp_path / "series" / "fm_tx_daily_hist.csv").exists()
+    fm_mirror.ensure(_Http(state="none"), st, dt.date(2026, 12, 10), sleep=0)
+    assert not (tmp_path / "series" / "fm_tx_daily_hist.csv").exists()

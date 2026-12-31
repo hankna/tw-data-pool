@@ -124,6 +124,7 @@ series/retail_daily.csv                 date,tx_inst_net,tx_oi,tx_retail_pct,mtx
 series/fm_mtx_inst.csv                  date,futures_id,institutional_investors,long_open_interest_balance_volume,short_open_interest_balance_volume（FinMind 原樣，Sponsor 權杖鏡像約 800 天，判決層用）
 series/fm_mtx_daily.csv                 date,futures_id,contract_date,trading_session,open_interest（同上，只留 position、不含價差）
 series/fm_tx_daily.csv                  date,futures_id,contract_date,trading_session,open,close（同上，約 1360 天）
+series/fm_tx_daily_hist.csv             同上欄位，2005-01-01～2023-03-21 一次性歷史檔：檔案不存在才抓一次，之後不重抓、不修剪（2026-12-31 右側交易研究階段三用）
 logs/fm_mirror.json                     鏡像最近一輪狀態（只記日期、筆數、狀態碼；沒有有效權杖就不抓，不走匿名）
 series/opt_pc.csv                       date,pc_oi_pct,pc_vol_pct,put_oi,call_oi
 series/vix_daily.csv                    date,close,close_1min_avg
