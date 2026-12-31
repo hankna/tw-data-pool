@@ -39,6 +39,16 @@ MIRRORS = {
 }
 
 
+# 一次性歷史檔（2026-12-31 Hank 指示做右側交易研究階段三）：固定區間、只在檔案不存在時抓一次，之後不再重抓、不修剪，
+# 所以 data 分支不會每天多一份大檔。補的是 fm_tx_daily 回補深度（約 1360 天）以前的台指期日資料，
+# 兩檔的日期區間不重疊；研究端自己把兩檔接起來。名稱: (資料集, data_id, 欄位, 起日, 迄日)
+ARCHIVES = {
+    "fm_tx_daily_hist": ("TaiwanFuturesDaily", "TX",
+                         ["date", "futures_id", "contract_date", "trading_session", "open", "close"],
+                         "2005-01-01", "2023-03-21"),
+}
+
+
 class MirrorStop(Exception):
     """這一輪不再抓（沒權杖、權杖被拒、回應不是 200）。只帶狀態碼，不帶上游訊息。"""
 
@@ -46,6 +56,10 @@ class MirrorStop(Exception):
 def _keep(name: str, r: dict) -> bool:
     if not isinstance(r, dict) or not r.get("date"):
         return False
+    if name in ARCHIVES:
+        if r.get("trading_session") != "position" or "/" in str(r.get("contract_date", "")):
+            return False
+        return r.get("futures_id") == ARCHIVES[name][1]
     if name in ("fm_vix", "fm_margin_total"):
         return True
     if name == "fm_txo_inst":
@@ -76,7 +90,7 @@ def _get(http, dataset: str, data_id: str, start: str, end: str) -> list:
 
 
 def _fetch(http, name: str, start: dt.date, end: dt.date, sleep: float) -> list:
-    dataset, data_id, cols, _ = MIRRORS[name]
+    dataset, data_id, cols = (MIRRORS[name] if name in MIRRORS else ARCHIVES[name])[:3]
     out, cur, first = [], start, True
     while cur <= end:
         nxt = min(end, cur + dt.timedelta(days=SEG_DAYS))
@@ -124,6 +138,27 @@ def ensure(http, store, D: dt.date, sleep: float = 1.0) -> dict:
                 info["error"] = stop
         else:
             info["error"] = "skipped:" + stop
+        dates = sorted({r["date"] for r in rows if r.get("date")})
+        info.update({"first": dates[0] if dates else None, "last": dates[-1] if dates else None, "rows": len(rows)})
+        status["series"][name] = info
+    for name, (_, _, cols, a, b) in ARCHIVES.items():
+        rows = store.rows(name)
+        info = {}
+        if rows:
+            info["kept"] = True                                         # 已有就不再抓（一次性、不重抓）
+        elif stop is not None:
+            info["error"] = "skipped:" + stop
+        else:
+            try:
+                new = _fetch(http, name, dt.date.fromisoformat(a), dt.date.fromisoformat(b), sleep)
+                if new:
+                    rows = sorted(new, key=_sort_key)
+                    store._path(name).parent.mkdir(parents=True, exist_ok=True)
+                    _atomic_write(store._path(name), _csv_text(cols, rows))
+                info["fetched"] = len(new)
+            except MirrorStop as e:                                     # 沒抓完整段就什麼都不寫，下一輪再試
+                stop = str(e)
+                info["error"] = stop
         dates = sorted({r["date"] for r in rows if r.get("date")})
         info.update({"first": dates[0] if dates else None, "last": dates[-1] if dates else None, "rows": len(rows)})
         status["series"][name] = info
