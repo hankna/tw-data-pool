@@ -36,6 +36,9 @@ MIRRORS = {
     # 欄位照 FinMind 原樣全留（None＝全部欄位）。融資回補約 20 年、選擇權法人約 13 年。
     "fm_margin_total": ("TaiwanStockTotalMarginPurchaseShortSale", None, None, 7400),
     "fm_txo_inst": ("TaiwanOptionInstitutionalInvestors", "TXO", None, 4800),
+    # 2027-01-01：期交所拒絕連線時想用它備援 large_traders，先抓近 60 天和期交所核對口徑，相同才註冊成來源。
+    # 放最後一組：抓取失敗會停掉後面的組別。
+    "fm_large_tx": ("TaiwanFuturesOpenInterestLargeTraders", "TX", None, 60),
 }
 
 
@@ -64,6 +67,8 @@ def _keep(name: str, r: dict) -> bool:
         return True
     if name == "fm_txo_inst":
         return r.get("option_id") == "TXO"
+    if name == "fm_large_tx":
+        return str(r.get("futures_id")).strip() in ("TX", "TXF")
     if name == "fm_mtx_inst":
         return r.get("futures_id") == "MTX"
     if r.get("trading_session") != "position" or "/" in str(r.get("contract_date", "")):

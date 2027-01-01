@@ -92,6 +92,66 @@ def fut_inst(ctx):
     return {k: {"net_oi": cur[k], "chg": (cur[k] - prev[k]) if k in prev else None} for k in ("foreign", "trust", "dealer")}, D
 
 
+# ---- 期交所官網與 OpenAPI 都連不上時的備援（2027-01-01）。2026-12-03～12-31 的 20 個交易日逐日核對：
+# 外資臺股期貨的成交口數、契約金額、淨未平倉，以及小台、微台的三大法人淨未平倉與全市場未平倉，和期交所全部相同。----
+def _lots(r, k):
+    x = r.get(k)
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or x != x or x < 0 or x != int(x):
+        raise SourceError(f"FinMind {k} 不是非負整數")
+    return int(x)
+
+
+def _inst_day(ctx, D, code):
+    """目標日三大法人各一列。缺一家當成還沒公布完；重複或身份不明就拒收。"""
+    rows = _need(_rows(ctx, "TaiwanFuturesInstitutionalInvestors", code, D - dt.timedelta(days=10), D + dt.timedelta(days=1)), D, f"{code} 法人")
+    who = [_INST.get(r["institutional_investors"]) for r in rows]
+    if None in who or len(set(who)) != len(who) or any(r.get("futures_id") != code for r in rows):
+        raise SourceError(f"FinMind {code} 法人列不合格")
+    if len(who) < 3:
+        raise NotYet(f"FinMind {code} 法人還沒到齊")
+    return dict(zip(who, rows))
+
+
+def _net(r):
+    return _lots(r, "long_open_interest_balance_volume") - _lots(r, "short_open_interest_balance_volume")
+
+
+def fut_flow(ctx):
+    D = ctx.d("tw_last")
+    r = _inst_day(ctx, D, "TX")["foreign"]
+    out = {"buy_lots": _lots(r, "long_deal_volume"), "buy_k": _lots(r, "long_deal_amount"),
+           "sell_lots": _lots(r, "short_deal_volume"), "sell_k": _lots(r, "short_deal_amount"), "net_oi": _net(r)}
+    if not all(out[k] for k in ("buy_lots", "buy_k", "sell_lots", "sell_k")):
+        raise NotYet("FinMind 外資臺股期貨成交還是 0")
+    return out, D
+
+
+def fut_retail(ctx):
+    from .taifex import _RETAIL, retail_calc
+    D = ctx.d("tw_last")
+    prev = {}
+    if ctx.series is not None:
+        for r in ctx.series.rows("retail_daily"):
+            if r["date"] < iso(D):
+                prev = r
+    out = {}
+    for k, (_, code) in _RETAIL.items():
+        net = sum(_net(r) for r in _inst_day(ctx, D, code).values())
+        rows = _rows(ctx, "TaiwanFuturesDaily", code, D, D)
+        pos = [r for r in rows if r["date"] == iso(D) and r.get("futures_id") == code
+               and r["trading_session"] == "position" and "/" not in str(r["contract_date"])]
+        if len({r["contract_date"] for r in pos}) != len(pos):
+            raise SourceError(f"FinMind {code} 契約重複")
+        oi = sum(_lots(r, "open_interest") for r in pos)
+        if not oi:
+            raise NotYet(f"FinMind {code} 尚無 {iso(D)} 未平倉")
+        v = retail_calc(net, oi)
+        old = num(prev.get(f"{k}_retail_pct")) if prev else None
+        v["chg_pct"] = rnd(v["retail_pct"] - old, 2) if old is not None and v["retail_pct"] is not None else None
+        out[k] = v
+    return out, D
+
+
 def opt_inst(ctx):
     D = ctx.d("tw_last")
     rows = _rows(ctx, "TaiwanOptionInstitutionalInvestors", "TXO", D - dt.timedelta(days=3), D + dt.timedelta(days=1))

@@ -83,7 +83,9 @@ def test_both_taifex_sources_not_ready_stays_pending_and_fut_inst_falls_back():
     res = _three(Neither())
     assert all(isinstance(v, NotYet) for v in res.values())      # 還沒公布，不是來源失敗
     out = runmod.run(Neither(), Store(tempfile.mkdtemp()), cal.parse_now("2026-11-20T16:17:00"), trigger="test")["items"]
-    assert out["fut_flow"]["status"] == "pending" and out["fut_retail"]["status"] == "pending"
+    base = runmod.run(FixtureHttp(), Store(tempfile.mkdtemp()), NOW, trigger="test")["items"]     # 2027-01-01 起三項都有 FinMind 備援
+    for k in ("fut_flow", "fut_retail"):
+        assert out[k]["status"] == "ok" and out[k]["src"].startswith("FinMind") and out[k]["v"] == base[k]["v"], k
     assert out["fut_inst"]["status"] == "ok" and out["fut_inst"]["src"].startswith("FinMind")
 
 
@@ -207,3 +209,61 @@ def test_us_index_waits_for_finmind_publication_time():
     assert out["items"]["us_index"]["status"] == "pending" and out["items"]["us_stock"]["status"] == "pending"
     assert out["items"]["us_yield"]["status"] == "ok" and out["items"]["us_vix"]["status"] == "ok"
     assert not any(c[0] == "fm" and c[2] == "^GSPC" for c in http.calls)
+
+
+# ---- 外資期貨成交與散戶多空的 FinMind 備援（2027-01-01 期交所連續 403）。樣本是 2026-11-20 的真實回應 ----
+class _Edit(FixtureHttp):
+    """期交所全部失效；edit(dataset, data_id, rows) 改 FinMind 的列。"""
+    def __init__(self, edit=lambda ds, i, rows: rows):
+        super().__init__(off={"taifex.com.tw"})
+        self.edit = edit
+
+    def finmind(self, ds, i, a, b):
+        return self.edit(ds, i, [dict(r) for r in super().finmind(ds, i, a, b)])
+
+
+def _ctx2(http):
+    return Ctx(http=http, cal={"tw_last": "2026-11-20", "tw_prev": "2026-11-19"}, now=cal.parse_now("2026-11-20T17:32:00"))
+
+
+def test_exchange_refused_gives_identical_values_from_finmind():
+    base = runmod.run(FixtureHttp(), Store(tempfile.mkdtemp()), NOW, trigger="test")["items"]
+    out = runmod.run(_Edit(), Store(tempfile.mkdtemp()), NOW, trigger="test")["items"]
+    for k in ("fut_flow", "fut_retail"):
+        assert out[k]["v"] == base[k]["v"] and out[k]["src"].startswith("FinMind") and "openapi" in base[k]["src"], k
+
+
+def _set(ds, i, who, **kw):
+    def f(d, j, rows):
+        for r in rows:
+            if (d, j) == (ds, i) and r["date"] == "2026-11-20" and (who is None or r.get("institutional_investors") == who):
+                r.update(kw)
+        return rows
+    return f
+
+
+INST, DAILY = "TaiwanFuturesInstitutionalInvestors", "TaiwanFuturesDaily"
+
+
+@pytest.mark.parametrize("edit,err", [
+    (_set(INST, "TX", "外資", long_deal_volume=-1), SourceError), (_set(INST, "TX", "外資", long_deal_volume="118873"), SourceError),
+    (_set(INST, "TX", "外資", long_deal_amount=None), SourceError), (_set(INST, "TX", "外資", long_deal_volume=0), NotYet),
+    (_set(INST, "TX", "投信", institutional_investors="外資"), SourceError), (_set(INST, "TX", "投信", futures_id="MTX"), SourceError),
+    (lambda d, i, rows: [r for r in rows if r.get("institutional_investors") != "投信"], NotYet),
+    (lambda d, i, rows: [r for r in rows if r["date"] != "2026-11-20"], NotYet)],
+    ids=["negative", "text", "blank", "zero", "duplicate", "other-product", "missing-one", "no-day"])
+def test_finmind_flow_refuses_bad_rows(edit, err):
+    from pool.sources import finmind
+    with pytest.raises(err):
+        finmind.fut_flow(_ctx2(_Edit(edit)))
+
+
+@pytest.mark.parametrize("edit,err", [
+    (_set(DAILY, "TMF", None, open_interest=0), NotYet), (_set(DAILY, "MTX", None, open_interest=1.5), SourceError),
+    (lambda d, i, rows: rows + rows if (d, i) == (DAILY, "MTX") else rows, SourceError),
+    (lambda d, i, rows: [] if (d, i) == (INST, "TMF") else rows, NotYet)],
+    ids=["oi-not-yet", "fraction", "duplicate", "tmf-missing"])
+def test_finmind_retail_is_all_or_nothing(edit, err):
+    from pool.sources import finmind
+    with pytest.raises(err):
+        finmind.fut_retail(_ctx2(_Edit(edit)))

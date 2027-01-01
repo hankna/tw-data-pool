@@ -115,20 +115,22 @@
    "group": "tw_close",
    "due": "15:30",
    "sources": [
-    "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate"
+    "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate",
+    "FinMind:TaiwanFuturesInstitutionalInvestors?data_id=TX"
    ],
    "fields": {
     "buy_lots|sell_lots": "口，外資及陸資臺股期貨當日多方、空方交易口數",
     "buy_k|sell_k": "千元，對應的交易契約金額",
     "net_oi": "口，淨未平倉（同 fut_inst.foreign.net_oi）"
    },
-   "note": "契約金額×1000÷口數÷200＝外資當日買進或賣出成交均價；derived.fi_cost 用它估計外資期貨持倉成本。歷史由 futContractsDateDown 回補（一次可查一年）。OpenAPI 尚未換日時改用官網下載 futContractsDateDown（當天 15:00 左右公布）。"
+   "note": "契約金額×1000÷口數÷200＝外資當日買進或賣出成交均價；derived.fi_cost 用它估計外資期貨持倉成本。歷史由 futContractsDateDown 回補（一次可查一年）。OpenAPI 尚未換日時改用官網下載 futContractsDateDown（當天 15:00 左右公布）。期交所兩邊都失敗時改用 FinMind（2026-12-03～12-31 共 20 個交易日核對相同）。"
   },
   "fut_retail": {
    "group": "tw_close",
    "due": "15:30",
    "sources": [
-    "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate+futDataDown(MTX,TMF)"
+    "TAIFEX:openapi/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate+futDataDown(MTX,TMF)",
+    "FinMind:TaiwanFuturesInstitutionalInvestors+TaiwanFuturesDaily?data_id=TX,MTX,TMF"
    ],
    "fields": {
     "tx|mtx|tmf": {
@@ -139,7 +141,7 @@
      "chg_pct": "百分點，對前一交易日"
     }
    },
-   "note": "大台＝臺股期貨（TX，2026-12-03 新增，對應 KGI、華南期貨等券商「盤後籌碼快訊」的大台散戶多空比）、小台＝小型臺指期貨（MTX），微台＝微型臺指期貨（TMF）。常見的反向指標：散戶愈偏多，指數愈容易往讓散戶難受的方向走。三大法人淨未平倉在 OpenAPI 尚未換日時改用官網下載 futContractsDateDown。"
+   "note": "大台＝臺股期貨（TX，2026-12-03 新增，對應 KGI、華南期貨等券商「盤後籌碼快訊」的大台散戶多空比）、小台＝小型臺指期貨（MTX），微台＝微型臺指期貨（TMF）。常見的反向指標：散戶愈偏多，指數愈容易往讓散戶難受的方向走。三大法人淨未平倉在 OpenAPI 尚未換日時改用官網下載 futContractsDateDown。期交所兩邊都失敗時改用 FinMind（2026-12-03～12-31 共 20 個交易日核對相同）。"
   },
   "opt_inst": {
    "group": "tw_close",
