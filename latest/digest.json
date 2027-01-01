@@ -1,6 +1,6 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2027-01-02T05:12:13+08:00",
+ "generated_at": "2027-01-02T06:02:07+08:00",
  "snapshot_id": "fec1675d",
  "calendar": {
   "tw_last": "2026-12-31",
@@ -12046,8 +12046,6 @@
   "clock_late": false,
   "series_errors": [],
   "token": "valid",
-  "notes": [
-   "vix 修訂（rev 2）"
-  ]
+  "notes": []
  }
 }
