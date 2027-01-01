@@ -215,3 +215,78 @@ def test_directory_failure_removes_the_previous_receipt(tmp_path, monkeypatch, e
         T.ensure(Fake(), st, D)
     monkeypatch.undo()
     assert not (st.root / "logs" / "tx_legs.json").exists()
+
+
+# ---- 期交所拒絕時改用 FinMind（2027-01-01 連續 403）----
+import json as _json
+
+from pool.http import HttpStatus
+
+FM = _json.loads((Path(__file__).parent / "fixtures/2026-11-20/fm_fut_inst.json").read_text("utf-8"))["data"]   # 真實回應
+FM_OI = [("2026-11-19", -99219, 91791, -1455), ("2026-11-20", -97863, 87599, 282)]
+FM_D = dt.date(2026, 11, 20)
+
+
+class Refused(Fake):
+    """期交所兩頁都回 403；FinMind 給真實樣本（可改）。"""
+    def __init__(self, rows=FM):
+        super().__init__(HttpStatus(403, "www.taifex.com.tw"), HttpStatus(403, "www.taifex.com.tw"))
+        self.rows, self.asked = rows, []
+
+    def finmind(self, dataset, data_id, start, end):
+        self.asked.append((dataset, data_id, start, end))
+        if isinstance(self.rows, Exception):
+            raise self.rows
+        return [dict(r) for r in self.rows if start <= r["date"] <= end]
+
+
+def fm(day, who, **kw):
+    return [dict(r, **kw) if (r["date"], r["institutional_investors"]) == (day, who) else dict(r) for r in FM]
+
+
+def test_refused_by_exchange_uses_finmind(tmp_path):
+    st, http = make(tmp_path, FM_OI), Refused()
+    said = T.ensure(http, st, FM_D)
+    r = receipt(st)
+    assert legs(st)["2026-11-20", "foreign"] == ("TX", 16303, 114166) and len(legs(st)) == 6
+    assert r["legs_verified_dates"] == ["2026-11-19", "2026-11-20"] and len(r["legs_raw_sha256"]) == 64
+    assert r["legs_source"].startswith("FinMind:") and "403" in r["notes"][0]
+    assert len(http.asked) == 1 and len(said) == 1 and said[0].startswith("tx_settle") and r["settle_verified_contracts"] == []
+
+
+def test_exchange_is_preferred_and_finmind_not_asked(tmp_path):
+    st = make(tmp_path)
+    http = Refused()
+    http.body = Fake().body
+    assert T.ensure(http, st, D) == [] and http.asked == []
+    assert receipt(st)["legs_source"].startswith("TAIFEX:") and "notes" not in receipt(st)
+
+
+@pytest.mark.parametrize("rows", [
+    fm("2026-11-20", "投信", long_open_interest_balance_volume=91619), fm("2026-11-20", "投信", long_open_interest_balance_volume=-1),
+    fm("2026-11-20", "投信", long_open_interest_balance_volume="91618"), fm("2026-11-20", "投信", long_open_interest_balance_volume=None),
+    fm("2026-11-20", "投信", futures_id="MTX"), fm("2026-11-20", "投信", institutional_investors="其他"),
+    FM + [r for r in FM if r["date"] == "2026-11-20"][:1],
+    [r for r in FM if (r["date"], r["institutional_investors"]) != ("2026-11-20", "投信")]],
+    ids=["net-off", "negative", "text", "blank", "other-contract", "unknown", "duplicate", "missing"])
+def test_finmind_bad_day_is_not_verified(tmp_path, rows):
+    st = make(tmp_path, FM_OI)
+    said = T.ensure(Refused(rows), st, FM_D)
+    assert receipt(st)["legs_verified_dates"] == ["2026-11-19"] and "2026-11-20" in said[0]
+    assert {d for d, _ in legs(st)} == {"2026-11-19"}
+
+
+def test_finmind_conflict_with_exchange_rows_is_not_verified(tmp_path):
+    """多空同時加 5，淨額不變：期交所的舊列和 FinMind 不同，不算核對過，舊列也不改寫。"""
+    st = make(tmp_path, FM_OI)
+    T.ensure(Refused(), st, FM_D)
+    before = legs(st)
+    rows = fm("2026-11-20", "外資", long_open_interest_balance_volume=16308, short_open_interest_balance_volume=114171)
+    T.ensure(Refused(rows), st, FM_D)
+    assert receipt(st)["legs_verified_dates"] == ["2026-11-19"] and legs(st) == before
+
+
+def test_both_sources_refuse(tmp_path):
+    st = make(tmp_path, FM_OI)
+    said = T.ensure(Refused(SourceError("斷線")), st, FM_D)
+    assert "403" in said[0] and "FinMind 也失敗" in said[0] and receipt(st)["legs_verified_dates"] == [] and not legs(st)
