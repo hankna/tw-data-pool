@@ -229,7 +229,7 @@ def _ctx2(http):
 def test_exchange_refused_gives_identical_values_from_finmind():
     base = runmod.run(FixtureHttp(), Store(tempfile.mkdtemp()), NOW, trigger="test")["items"]
     out = runmod.run(_Edit(), Store(tempfile.mkdtemp()), NOW, trigger="test")["items"]
-    for k in ("fut_flow", "fut_retail"):
+    for k in ("fut_flow", "fut_retail", "large_traders"):
         assert out[k]["v"] == base[k]["v"] and out[k]["src"].startswith("FinMind") and "openapi" in base[k]["src"], k
 
 
@@ -267,3 +267,17 @@ def test_finmind_retail_is_all_or_nothing(edit, err):
     from pool.sources import finmind
     with pytest.raises(err):
         finmind.fut_retail(_ctx2(_Edit(edit)))
+
+
+LARGE = "TaiwanFuturesOpenInterestLargeTraders"
+
+
+@pytest.mark.parametrize("edit,err", [
+    (lambda d, i, rows: [r for r in rows if r.get("contract_type") != "all"], SourceError),
+    (lambda d, i, rows: rows + rows, SourceError), (_set(LARGE, "TX", None, buy_top5_trader_open_interest=None), SourceError),
+    (_set(LARGE, "TX", None, market_open_interest=0), NotYet), (lambda d, i, rows: [r for r in rows if r["date"] != "2026-11-20"], NotYet)],
+    ids=["no-all-row", "duplicate", "blank", "zero", "no-day"])
+def test_finmind_large_traders_refuses_bad_rows(edit, err):
+    from pool.sources import finmind
+    with pytest.raises(err):
+        finmind.large_traders(_ctx2(_Edit(edit)))
