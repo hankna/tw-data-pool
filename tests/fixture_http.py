@@ -10,6 +10,8 @@ FM = {
     ("TaiwanStockTotalMarginPurchaseShortSale", None): "fm_margin.json",
     ("TaiwanFuturesInstitutionalInvestors", "TX"): "fm_fut_inst.json",
     ("TaiwanOptionInstitutionalInvestors", "TXO"): "fm_opt_inst.json",
+    **{("TaiwanFuturesInstitutionalInvestors", c): f"fm_fut_inst_{c}.json" for c in ("MTX", "TMF")},
+    **{("TaiwanFuturesDaily", c): f"fm_fut_daily_{c}.json" for c in ("MTX", "TMF")},
     ("TaiwanFuturesDaily", "TX"): "fm_tx_daily.json", ("TaiwanOptionDaily", "TXO"): "fm_txo_daily.json.gz",
     ("TaiwanExchangeRate", "USD"): "fm_usd.json",
     ("GovernmentBondsYield", "United States 10-Year"): "fm_us10y.json",

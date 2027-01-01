@@ -11,7 +11,9 @@
 
 口數的備援（2027-01-01）：期交所官網回 HTTP 錯誤碼（2027-01-01 06:32 起連續 403）時，改向 FinMind 取同一份多空口數，
 多一次請求。核對條件相同，另外已存的期交所口數和 FinMind 不同時，那一天不算核對過，也不改寫。逾時不改抓，免得拖慢
-盤前那輪。實際來源記在收據的 legs_source，改抓的原因記在 notes。結算日沒有備援。"""
+盤前那輪。實際來源記在收據的 legs_source，改抓的原因記在 notes。
+結算日同樣處理：改向 FinMind 取最後結算價，和已存的期交所紀錄重疊至少 6 個月、日期與價格全部相同才採用，
+來源記在 settle_source。"""
 from __future__ import annotations
 import copy
 import csv
@@ -34,6 +36,7 @@ LEGS_URL = "https://www.taifex.com.tw/cht/3/futContractsDateDown"
 SETTLE_URL = "https://www.taifex.com.tw/cht/5/futIndxFSP"
 WHO = {"外資及陸資": "foreign", "投信": "trust", "自營商": "dealer"}
 FM_LEGS = "TaiwanFuturesInstitutionalInvestors"
+FM_SETTLE, FM_OVERLAP = "TaiwanFuturesFinalSettlementPrice", 6
 FM_WHO = {"外資": "foreign", "投信": "trust", "自營商": "dealer"}
 TIMEOUT = 10              # 秒。每輪都要重核，來源慢的時候寧可這一輪不核，也不能拖住整份資料（盤前 08:12 那輪只有三分鐘餘裕）
 BACK = 40                 # 往回檢查的交易日數
@@ -164,7 +167,7 @@ def ensure_legs(http, store, D: dt.date, status=None) -> str | None:
             # 期交所的舊列和 FinMind 不同，分不出誰對：那一天不算核對過，舊列留著
             kept = {d: {r["identity"]: (_lots(r["long_oi"]), _lots(r["short_oi"])) for r in have[d]} for d in lack if good(d)}
             got = {d: v for d, v in got.items() if kept.get(d, v) == v}
-            status["notes"] = [f"{LEGS} 改用 FinMind：{first}"]
+            status.setdefault("notes", []).append(f"{LEGS} 改用 FinMind：{first}")
         status["legs_raw_sha256"], status["legs_source"] = hashlib.sha256(raw).hexdigest(), source
         fill = [d for d in lack if d in got and {w: a-b for w, (a,b) in got[d].items()} == want[d]]
         if net_sha != _sha_file(store, "fut_oi"):      # 抓取期間淨額被改過，就不能拿舊淨額當依據寫檔
@@ -209,6 +212,26 @@ def parse_settle(text: str) -> dict:
     return out
 
 
+def parse_fm_settle(rows, old: dict) -> dict:
+    """FinMind 的 TX 月契約最後結算價。無效列、衝突、或和已存的期交所紀錄有任何一筆不同，整份拒收。"""
+    out = {}
+    for r in rows:
+        c = str(r["contract_month"]).strip()
+        if r["futures_id"] != "TX":
+            raise SourceError("FinMind 結算資料混入其他商品")
+        if not re.fullmatch(r"[0-9]{6}", c):
+            continue
+        day, x = parse_date(_day(r["date"])), r["settlement_price"]
+        if type(x) not in (int, float) or not 0 < x < 10**7 or not 0 <= (day - scheduled(c)).days <= MAX_DELAY:
+            raise SourceError(f"FinMind {c} 的結算日或結算價不合理")
+        if out.setdefault(c, (day, x)) != (day, x):
+            raise SourceError(f"FinMind {c} 有兩個結算日或結算價")
+    both = set(out) & set(old)
+    if len(both) < FM_OVERLAP or any((old[c]["date"], float(old[c]["settle"])) != (iso(out[c][0]), float(out[c][1])) for c in both):
+        raise SourceError("FinMind 結算資料和期交所紀錄不同或重疊不足")
+    return {c: (day, str(int(x)) if x == int(x) else str(x)) for c, (day, x) in out.items()}
+
+
 def ensure_settle(http, store, D: dt.date, status=None) -> str | None:
     """每次核對最近已到期月份及前月；缺月、調整或修訂不能由舊值掩蓋。"""
     status = {} if status is None else status
@@ -216,10 +239,20 @@ def ensure_settle(http, store, D: dt.date, status=None) -> str | None:
     need = f"{month:%Y%m}"
     previous = f"{month-dt.timedelta(days=1):%Y%m}"
     old = {r["contract"]: r for r in store.rows(SETTLE)}
-    raw = http.bytes(SETTLE_URL, post={"commodityIds": "1", "start_year": str(month.year-1), "start_month": "01",
-                                       "end_year": str(month.year), "end_month": f"{month.month:02d}", "button": "送出查詢"})
-    status["settle_raw_sha256"] = hashlib.sha256(raw).hexdigest()
-    parsed = parse_settle(raw.decode("utf-8","strict"))
+    try:
+        raw = http.bytes(SETTLE_URL, post={"commodityIds": "1", "start_year": str(month.year-1), "start_month": "01",
+                                           "end_year": str(month.year), "end_month": f"{month.month:02d}", "button": "送出查詢"})
+        parsed, source = parse_settle(raw.decode("utf-8","strict")), "TAIFEX:futIndxFSP"
+    except HttpStatus as first:
+        try:
+            rows = http.finmind(FM_SETTLE, "TX", f"{month.year-1}-01-01", iso(D))
+            raw = json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            parsed, source = parse_fm_settle(rows, old), f"FinMind:{FM_SETTLE}"
+        except Exception as e:  # noqa: BLE001
+            why = f"：{e}" if type(e) is SourceError else ""
+            raise SourceError(f"{first}；FinMind 也失敗（{type(e).__name__}{why}）") from None
+        status.setdefault("notes", []).append(f"{SETTLE} 改用 FinMind：{first}")
+    status["settle_raw_sha256"], status["settle_source"] = hashlib.sha256(raw).hexdigest(), source
     verified = {c: (day, price) for c,(day,price) in parsed.items() if day <= D}
     for c,(day,price) in verified.items():
         old[c] = dict(zip(SETTLE_COLS,(iso(day),c,iso(scheduled(c)),price)))

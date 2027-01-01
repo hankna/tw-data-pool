@@ -229,12 +229,16 @@ FM_D = dt.date(2026, 11, 20)
 
 class Refused(Fake):
     """期交所兩頁都回 403；FinMind 給真實樣本（可改）。"""
-    def __init__(self, rows=FM):
+    def __init__(self, rows=FM, settle=SourceError("沒有結算資料")):
         super().__init__(HttpStatus(403, "www.taifex.com.tw"), HttpStatus(403, "www.taifex.com.tw"))
-        self.rows, self.asked = rows, []
+        self.rows, self.asked, self.settle = rows, [], settle
 
     def finmind(self, dataset, data_id, start, end):
         self.asked.append((dataset, data_id, start, end))
+        if dataset == T.FM_SETTLE:
+            if isinstance(self.settle, Exception):
+                raise self.settle
+            return [dict(r) for r in self.settle]
         if isinstance(self.rows, Exception):
             raise self.rows
         return [dict(r) for r in self.rows if start <= r["date"] <= end]
@@ -251,7 +255,7 @@ def test_refused_by_exchange_uses_finmind(tmp_path):
     assert legs(st)["2026-11-20", "foreign"] == ("TX", 16303, 114166) and len(legs(st)) == 6
     assert r["legs_verified_dates"] == ["2026-11-19", "2026-11-20"] and len(r["legs_raw_sha256"]) == 64
     assert r["legs_source"].startswith("FinMind:") and "403" in r["notes"][0]
-    assert len(http.asked) == 1 and len(said) == 1 and said[0].startswith("tx_settle") and r["settle_verified_contracts"] == []
+    assert [x[0] for x in http.asked] == [T.FM_LEGS, T.FM_SETTLE] and len(said) == 1 and said[0].startswith("tx_settle") and r["settle_verified_contracts"] == []
 
 
 def test_exchange_is_preferred_and_finmind_not_asked(tmp_path):
@@ -290,3 +294,50 @@ def test_both_sources_refuse(tmp_path):
     st = make(tmp_path, FM_OI)
     said = T.ensure(Refused(SourceError("斷線")), st, FM_D)
     assert "403" in said[0] and "FinMind 也失敗" in said[0] and receipt(st)["legs_verified_dates"] == [] and not legs(st)
+
+
+def fm_settle(st, **edit):
+    """照已存的期交所紀錄組成 FinMind 的列；edit 用契約月份改欄位。"""
+    return [dict(dict(date=r["date"], contract_month=r["contract"], futures_type="index", futures_id="TX", settlement_price=float(r["settle"])),
+                 **edit.get("m" + r["contract"], {})) for r in st.rows("tx_settle")]
+
+
+def test_settlement_falls_back_to_finmind_when_history_agrees(tmp_path):
+    st = make(tmp_path)
+    T.ensure(Fake(), st, D)
+    before = {n: (tmp_path / f"series/{n}.csv").read_bytes() for n in ("tx_settle", "tx_settle_adjusted")}
+    weekly = dict(date="2026-12-23", contract_month="202612W4", futures_type="index", futures_id="TX", settlement_price=1.0)
+    assert T.ensure_settle(Refused(settle=fm_settle(st) + [weekly]), st, D, s := {}) is None
+    assert {"202611", "202612"} <= set(s["settle_verified_contracts"]) and s["settle_source"].startswith("FinMind:") and "403" in s["notes"][0]
+    assert before == {n: (tmp_path / f"series/{n}.csv").read_bytes() for n in before}              # 同值不改寫
+
+
+@pytest.mark.parametrize("edit", [dict(m202603=dict(settlement_price=1.0)), dict(m202612=dict(date="2026-12-17")), dict(m202612=dict(date="2026-12-15")),
+                                  dict(m202612=dict(settlement_price=None)), dict(m202612=dict(settlement_price=float("nan"))), dict(m202612=dict(futures_id="TE")),
+                                  dict(m202611=dict(contract_month="202612"))],
+                         ids=["old-price", "day", "before-schedule", "blank", "nan", "other-product", "conflict"])
+def test_settlement_fallback_refuses_any_disagreement(tmp_path, edit):
+    st = make(tmp_path)
+    T.ensure(Fake(), st, D)
+    T.ensure(Refused(settle=fm_settle(st, **edit)), st, D)
+    assert receipt(st)["settle_verified_contracts"] == [] and any("tx_settle" in x for x in receipt(st)["problems"])
+
+
+def test_settlement_fallback_needs_enough_overlap(tmp_path):
+    st = make(tmp_path)
+    T.ensure(Fake(), st, D)
+    rows = fm_settle(st)
+    empty = make(tmp_path / "new")
+    with pytest.raises(SourceError, match="重疊不足"):
+        T.ensure_settle(Refused(settle=rows), empty, D)
+    with pytest.raises(SourceError, match="重疊不足"):
+        T.ensure_settle(Refused(settle=rows[-5:]), st, D)
+
+
+def test_settlement_fallback_adds_the_new_month(tmp_path):
+    st = make(tmp_path)
+    T.ensure(Fake(), st, D)
+    new = dict(date="2027-01-21", contract_month="202701", futures_type="index", futures_id="TX", settlement_price=38000.5)
+    day = dt.date(2027, 1, 21)
+    assert T.ensure_settle(Refused(settle=fm_settle(st) + [new]), st, day) is None
+    assert [r["date"] for r in st.rows("tx_settle_adjusted")][-1] == "2027-01-21" and st.rows("tx_settle")[-1]["settle"] == "38000.5"
