@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2027-01-01T07:42:08+08:00",
- "snapshot_id": "70e99afb",
+ "generated_at": "2027-01-01T10:59:08+08:00",
+ "snapshot_id": "b1be66ed",
  "calendar": {
   "tw_last": "2026-12-31",
   "tw_prev": "2026-12-30",
@@ -148,7 +148,7 @@
   "fut_flow": {
    "asof": "2026-12-31",
    "status": "ok",
-   "src": "TAIFEX:futContractsDateDown",
+   "src": "FinMind:TaiwanFuturesInstitutionalInvestors",
    "v": {
     "buy_lots": 39618,
     "buy_k": 307947153,
@@ -156,12 +156,13 @@
     "sell_k": 296013724,
     "net_oi": -102910
    },
+   "rev": 0,
    "available_at": "2026-12-31T16:17:12.830699+08:00"
   },
   "fut_retail": {
    "asof": "2026-12-31",
    "status": "ok",
-   "src": "TAIFEX:futContractsDateDown+futDataDown",
+   "src": "FinMind:TaiwanFuturesInstitutionalInvestors+TaiwanFuturesDaily",
    "v": {
     "tx": {
      "inst_net_oi": -6167,
@@ -185,6 +186,7 @@
      "chg_pct": 2.27
     }
    },
+   "rev": 0,
    "available_at": "2026-12-31T16:17:14.289384+08:00"
   },
   "opt_inst": {
@@ -314,7 +316,7 @@
   "large_traders": {
    "asof": "2026-12-31",
    "status": "ok",
-   "src": "TAIFEX:largeTraderFutDown（CSV 備援，OpenAPI 尚未更新到目標日）",
+   "src": "FinMind:TaiwanFuturesOpenInterestLargeTraders",
    "v": {
     "scope": "TX+MTX/4 全部月份",
     "all": {
@@ -331,6 +333,7 @@
     },
     "market_oi": 131799
    },
+   "rev": 0,
    "available_at": "2026-12-31T17:32:13.722351+08:00"
   },
   "vix": {
