@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2027-01-01T13:47:16+08:00",
- "snapshot_id": "dacb1722",
+ "generated_at": "2027-01-02T05:12:13+08:00",
+ "snapshot_id": "fec1675d",
  "calendar": {
   "tw_last": "2026-12-31",
   "tw_prev": "2026-12-30",
@@ -126,22 +126,22 @@
   "fut_inst": {
    "asof": "2026-12-31",
    "status": "ok",
-   "src": "TAIFEX:futContractsDateDown",
+   "src": "FinMind:TaiwanFuturesInstitutionalInvestors",
    "v": {
-    "dealer": {
-     "net_oi": -3574,
-     "chg": -158
+    "foreign": {
+     "net_oi": -102910,
+     "chg": 1642
     },
     "trust": {
      "net_oi": 100317,
      "chg": -354
     },
-    "foreign": {
-     "net_oi": -102910,
-     "chg": 1642
+    "dealer": {
+     "net_oi": -3574,
+     "chg": -158
     }
    },
-   "xcheck": "match",
+   "xcheck": "n/a",
    "rev": 0,
    "available_at": "2026-12-31T16:17:12.830653+08:00"
   },
@@ -339,14 +339,14 @@
   "vix": {
    "asof": "2026-12-31",
    "status": "ok",
-   "src": "TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt",
+   "src": "FinMind:TaiwanOptionVix",
    "v": {
     "close": 37.68,
-    "close_1min_avg": 37.67,
+    "close_1min_avg": null,
     "chg": -0.4
    },
-   "rev": 1,
-   "available_at": "2027-01-01T05:12:21.393773+08:00",
+   "rev": 2,
+   "available_at": "2027-01-02T05:12:22.052875+08:00",
    "prior": [
     {
      "v": {
@@ -357,6 +357,17 @@
      "src": "FinMind:TaiwanOptionVix",
      "status": "ok",
      "available_at": "2026-12-31T15:22:16.600454+08:00"
+    },
+    {
+     "v": {
+      "close": 37.68,
+      "close_1min_avg": 37.67,
+      "chg": -0.4
+     },
+     "src": "TAIFEX:file/Dailydownload/vix/log2data/{YYYYMM}new.txt",
+     "status": "ok",
+     "available_at": "2027-01-01T05:12:21.393773+08:00",
+     "rev": 1
     }
    ]
   },
@@ -12035,6 +12046,8 @@
   "clock_late": false,
   "series_errors": [],
   "token": "valid",
-  "notes": []
+  "notes": [
+   "vix 修訂（rev 2）"
+  ]
  }
 }
