@@ -252,7 +252,8 @@
    "group": "tw_close",
    "due": "16:15",
    "sources": [
-    "TAIFEX:optDataDown+callsAndPutsDateDown"
+    "TAIFEX:optDataDown+callsAndPutsDateDown",
+    "FinMind:TaiwanOptionDaily+TaiwanOptionInstitutionalInvestors?data_id=TXO"
    ],
    "fields": {
     "spec": "opt_struct/1（定義見 docs/OPT_STRUCT.md）",
