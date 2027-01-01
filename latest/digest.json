@@ -1,6 +1,6 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2027-01-01T11:04:01+08:00",
+ "generated_at": "2027-01-01T13:47:16+08:00",
  "snapshot_id": "dacb1722",
  "calendar": {
   "tw_last": "2026-12-31",
@@ -12035,8 +12035,6 @@
   "clock_late": false,
   "series_errors": [],
   "token": "valid",
-  "notes": [
-   "opt_struct 修訂（rev 1）"
-  ]
+  "notes": []
  }
 }
