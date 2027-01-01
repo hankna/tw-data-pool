@@ -134,7 +134,7 @@ REG = {
     "tx_night_live": {"TAIFEX": taifex.tx_night_live},
     "txo_oi": {"FinMind": _txo_fm, "TAIFEX": _txo_tf},
     "pc_ratio": {"TAIFEX": taifex.pc_ratio, "derived": _pc_derived},
-    "large_traders": {"TAIFEX": taifex.large_traders},
+    "large_traders": {"TAIFEX": taifex.large_traders, "FinMind": finmind.large_traders},
     "vix": {"TAIFEX": taifex.vix, "FinMind": finmind.vix},   # FinMind 備援 2026-12-15 核對 28 日收盤相同後註冊（DP-5）
     "opt_struct": {"TAIFEX": _opt_struct},
     "margin": {"TWSE": twse.margin, "FinMind": finmind.margin},

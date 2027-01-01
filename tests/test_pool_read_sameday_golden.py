@@ -22,7 +22,7 @@ def test_same_day_output_identical_to_pre_dp2(name):
     for e in got["out"]["items"].values():      # 標準答案產生後才加的欄位：讀穿的值帶取得時間，其餘照舊逐字相同
         if e.get("via") == "direct":
             assert e.pop("available_at")
-    for k in ("fut_flow", "fut_retail"):        # 2027-01-01 起多一個 FinMind 備援：兩邊都失敗時錯誤清單多一行，其餘逐字相同
+    for k in ("fut_flow", "fut_retail", "large_traders"):        # 2027-01-01 起多一個 FinMind 備援：兩邊都失敗時錯誤清單多一行，其餘逐字相同
         e = got["out"]["items"].get(k) or {}
         if "notes" in e:
             e["notes"] = [n for n in e["notes"] if not n.startswith("FinMind：")]

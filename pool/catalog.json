@@ -222,7 +222,8 @@
    "group": "tw_close",
    "due": "16:30",
    "sources": [
-    "TAIFEX:openapi/OpenInterestOfLargeTradersFutures（目標日未到改讀 largeTraderFutDown CSV）"
+    "TAIFEX:openapi/OpenInterestOfLargeTradersFutures（目標日未到改讀 largeTraderFutDown CSV）",
+    "FinMind:TaiwanFuturesOpenInterestLargeTraders?data_id=TX"
    ],
    "fields": {
     "scope": "Contract=TX（臺股期貨 TX+MTX/4）、SettlementMonth=999912（全部月份）",
@@ -230,7 +231,7 @@
     "specific": "TypeOfTraders=1：特定法人",
     "market_oi": "口"
    },
-   "note": "FinMind 的十大交易人資料集需 sponsor 金鑰，官方 OpenAPI 免金鑰。"
+   "note": "官方 OpenAPI 免金鑰。期交所兩邊都失敗時改用 FinMind（需贊助金鑰，7 個交易日核對相同）。"
   },
   "vix": {
    "group": "tw_close",

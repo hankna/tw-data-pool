@@ -152,6 +152,21 @@ def fut_retail(ctx):
     return out, D
 
 
+def large_traders(ctx):
+    """大額交易人的 TX 全部月份（contract_type＝all）。要贊助金鑰。2026-11-20、11-25 與 12-24～12-31 共 7 個交易日和期交所全部相同。"""
+    D = ctx.d("tw_last")
+    rows = _need(_rows(ctx, "TaiwanFuturesOpenInterestLargeTraders", "TX", D - dt.timedelta(days=5), D + dt.timedelta(days=1)), D, "大額交易人")
+    hit = [r for r in rows if r.get("futures_id") == "TX" and r.get("contract_type") == "all"]
+    if len(hit) != 1:
+        raise SourceError("FinMind 大額交易人的 TX 全部月份不是剛好一列")
+    r = hit[0]
+    f = lambda s: {f"top{n}_{b}": _lots(r, f"{b}_top{n}_{s}_open_interest") for n in (5, 10) for b in ("buy", "sell")}  # noqa: E731
+    v = {"scope": "TX+MTX/4 全部月份", "all": f("trader"), "specific": f("specific"), "market_oi": _lots(r, "market_open_interest")}
+    if not v["market_oi"]:
+        raise NotYet("FinMind 大額交易人未平倉還是 0")
+    return v, D
+
+
 def opt_inst(ctx):
     D = ctx.d("tw_last")
     rows = _rows(ctx, "TaiwanOptionInstitutionalInvestors", "TXO", D - dt.timedelta(days=3), D + dt.timedelta(days=1))
