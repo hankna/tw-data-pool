@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from . import calendar as cal_mod, optstruct, txo as txo_mod, validate
 from .derive import derive
+from .http import HttpStatus
 from .sources import Ctx, bot, cboe, finmind, taifex, tpex, twse, ustreasury
 from .util import NotYet, SourceError, iso, parse_date
 
@@ -57,28 +58,56 @@ def _closes(ctx, D):
     return sorted(got.items())
 
 
-def _opt_struct(ctx):
+def _vix_saved(ctx, D):
+    """期交所 VIX 月檔拿不到時：資料池序列加本輪已取得的收盤（同一份官方值，當日可能來自 FinMind 備援）。"""
+    got = {r["date"]: float(r["close"]) for r in (ctx.series.rows("vix_daily") if ctx.series is not None else []) if r.get("close")}
+    e = ctx.items.get("vix") or {}
+    if e.get("status") in ("ok", "conflict") and e.get("asof"):
+        got[e["asof"]] = float(e["v"]["close"])
+    return sorted((d, v) for d, v in got.items() if d <= iso(D))[-110:]
+
+
+def _from(ctx, src, fetch):
+    """記下期交所是不是連不上。尚未公布、格式不對或口數對不上都不算：那時改用 FinMind 等於自己選邊。"""
+    try:
+        return fetch()
+    except SourceError as e:
+        if src is taifex and (isinstance(e, HttpStatus) or str(e).startswith("連線失敗")):
+            ctx.side["opt_struct_refused"] = True
+        raise
+
+
+def _opt_struct_fm(ctx):
+    """期交所拒絕連線時的備援（2027-01-01）。計算相同，只換來源；結果和期交所版逐欄核對相同的日期見 docs/OPT_STRUCT.md。"""
+    if not ctx.side.get("opt_struct_refused"):
+        raise NotYet("期交所連得上，不改用 FinMind")
+    return _opt_struct(ctx, finmind, _vix_saved)
+
+
+def _opt_struct(ctx, src=taifex, vix_hist=taifex.vix_history):
     """選擇權籌碼與波動結構：當日與前一交易日的逐履約價行情＋三大法人買賣權分計＋台指 VIX 與加權歷史。"""
     D, P = ctx.d("tw_last"), ctx.d("tw_prev")
     # 項目一旦標 ok 當天就不再重算，所以資料日當天 17:30 以前寧可等下一個時段，也不把缺一塊的結果定下來；
     # 17:30 之後（含盤後總覽的讀穿）才接受不完整的結果
     now = ctx.now if ctx.now.tzinfo else ctx.now.replace(tzinfo=cal_mod.TZ)
     early = now < dt.datetime.combine(D, dt.time(17, 30), cal_mod.TZ)
-    cur = taifex.opt_chain(ctx, D)
+    cur = _from(ctx, src, lambda: src.opt_chain(ctx, D))
     try:
-        prev = taifex.opt_chain(ctx, P)
+        prev = src.opt_chain(ctx, P)
     except (NotYet, SourceError):
         if early:
             raise NotYet("前一交易日選擇權行情暫時取不到，下一個時段再試") from None
         prev = None           # 取不到前一日：未平倉增減為空，其餘照算
-    inst = taifex.opt_inst_range(ctx, P, D)
-    vix_rows = taifex.vix_history(ctx, D)
+    inst = _from(ctx, src, lambda: src.opt_inst_range(ctx, P, D))
+    vix_rows = vix_hist(ctx, D)
     if early and not any(r[0] == iso(D) for r in vix_rows):
         raise NotYet("台指 VIX 當日值尚未取得，下一個時段再試")
     v = optstruct.calc(cur, prev, inst, D, P, ctx.days, vix_rows, _closes(ctx, D))
     if v["flow"] is None:
         raise NotYet("選擇權法人買賣權分計不完整")
     ref = _oi_reference(ctx, iso(D))
+    if src is finmind and ref and ref[0].startswith("FinMind"):
+        ref = None                            # 行情也是 FinMind，自己比自己不算獨立對帳
     v["oi"]["pc_ref"] = ref[0] if ref else None
     if ref is None:
         # 沒有獨立來源可對帳（官方賣權買權比還沒公布，逐履約價也只有期交所這一份）：17:30 前等下一個時段；
@@ -136,7 +165,7 @@ REG = {
     "pc_ratio": {"TAIFEX": taifex.pc_ratio, "derived": _pc_derived},
     "large_traders": {"TAIFEX": taifex.large_traders, "FinMind": finmind.large_traders},
     "vix": {"TAIFEX": taifex.vix, "FinMind": finmind.vix},   # FinMind 備援 2026-12-15 核對 28 日收盤相同後註冊（DP-5）
-    "opt_struct": {"TAIFEX": _opt_struct},
+    "opt_struct": {"TAIFEX": _opt_struct, "FinMind": _opt_struct_fm},
     "margin": {"TWSE": twse.margin, "FinMind": finmind.margin},
     "usd_twd": {"BOT": bot.usd_twd, "FinMind": finmind.usd_twd},
     "us_index": {"FinMind": finmind.us_index},

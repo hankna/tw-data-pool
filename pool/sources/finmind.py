@@ -4,6 +4,7 @@ import datetime as dt
 import math
 from ..util import NotYet, SourceError, num, rnd, iso, parse_date
 from .tpex import change_pct
+from ..txo import expiry
 
 _B = 1e8
 
@@ -240,6 +241,43 @@ def txo_rows(ctx):
     if not pos:
         raise NotYet("FinMind 選擇權逐履約價尚無目標日")
     return [(r["contract_date"], r["call_put"], r["strike_price"], r["open_interest"]) for r in pos]
+
+
+def opt_chain(ctx, d):
+    """期交所 optDataDown 拿不到時的逐履約價列，欄位同 taifex.opt_chain；到期日由規則加交易日曆推算。"""
+    rows = _rows(ctx, "TaiwanOptionDaily", "TXO", d, d)
+    out = []
+    for r in rows:
+        if r["trading_session"] != "position" or r["date"] != iso(d):
+            continue
+        c, settle = str(r["contract_date"]).strip(), r.get("settlement_price")
+        if r.get("option_id") != "TXO" or r["call_put"] not in ("call", "put") or (settle is not None and num(settle) is None):
+            raise SourceError("FinMind 選擇權逐履約價列不合格")
+        out.append({"contract": c, "cp": r["call_put"], "strike": num(r["strike_price"]), "settle": settle,
+                    "oi": _lots(r, "open_interest"), "exp": expiry(c, ctx.days)})
+    if len({(x["contract"], x["cp"], x["strike"]) for x in out}) != len(out):
+        raise SourceError("FinMind 選擇權逐履約價重複")
+    if not any(x["settle"] for x in out):
+        raise NotYet(f"FinMind 選擇權尚無 {iso(d)}（或結算價未公布）")
+    return out
+
+
+def opt_inst_range(ctx, d0, d1):
+    """三大法人買賣權分計，欄位同 taifex.opt_inst_range。"""
+    cp, out = {"買權": "call", "賣權": "put"}, []
+    for r in _rows(ctx, "TaiwanOptionInstitutionalInvestors", "TXO", d0, d1):
+        if not iso(d0) <= r["date"] <= iso(d1):
+            continue
+        if r.get("option_id") != "TXO" or r["call_put"] not in cp or r["institutional_investors"] not in _INST:
+            raise SourceError("FinMind 選擇權法人列不合格")
+        out.append({"date": r["date"], "cp": cp[r["call_put"]], "who": _INST[r["institutional_investors"]],
+                    "buy": _lots(r, "long_deal_volume"), "sell": _lots(r, "short_deal_volume"),
+                    "long_oi": _lots(r, "long_open_interest_balance_volume"), "short_oi": _lots(r, "short_open_interest_balance_volume")})
+    if len({(x["date"], x["cp"], x["who"]) for x in out}) != len(out):
+        raise SourceError("FinMind 選擇權法人列重複")
+    if not any(x["date"] == iso(d1) for x in out):
+        raise NotYet(f"FinMind 選擇權法人尚無 {iso(d1)}")
+    return out
 
 
 def usd_twd(ctx):

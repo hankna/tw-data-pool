@@ -584,3 +584,87 @@ def test_unparseable_taiex_date_before_calendar_is_ignored():
     bad = tai[30][0] + "x"                                   # 排序介於兩個交易日之間、無法解析
     got = osx.iv_residual(vix, tai + [(bad, 1.0)], d, days=days)
     assert got["n"] + got["dropped"] == full["n"] + full["dropped"] and got["z"] == full["z"]
+
+
+# ---------- 期交所連不上時改用 FinMind（2027-01-01）。樣本是 2026-11-19、11-20 的真實回應 ----------
+import gzip
+from pool.http import HttpStatus
+from pool.util import SourceError as _SE
+
+
+class _Refused(FixtureHttp):
+    """期交所回 403；FinMind 給真實樣本。edit(dataset, rows) 可改列。"""
+    def __init__(self, edit=lambda ds, rows: rows, err=HttpStatus(403, "www.taifex.com.tw")):
+        super().__init__()
+        self.edit, self.err = edit, err
+
+    def _no(self, url):
+        if "taifex" in url and self.err:
+            raise self.err
+
+    def bytes(self, url, params=None, post=None):
+        self._no(url)
+        return super().bytes(url, params, post)
+
+    def json(self, url, params=None):
+        self._no(url)
+        return super().json(url, params)
+
+    def finmind(self, ds, i, a, b):
+        if ds == "TaiwanOptionDaily":
+            rows = json.loads(gzip.decompress((self.dir / f"fm_txo_settle_{a.replace('-', '')}.json.gz").read_bytes()))["data"]
+        elif ds == "TaiwanOptionInstitutionalInvestors":
+            rows = json.loads(self._load("fm_opt_inst_2d.json"))["data"]
+        else:
+            return super().finmind(ds, i, a, b)
+        return self.edit(ds, [dict(r) for r in rows])
+
+
+def _os(http, now=NOW):
+    return runmod.run(http, Store(tempfile.mkdtemp()), now, trigger="test")["items"]["opt_struct"]
+
+
+def test_refused_exchange_gives_the_same_structure_from_finmind():
+    base, e = _os(FixtureHttp()), _os(_Refused())
+    assert e["status"] == "ok" and e["src"].startswith("FinMind:TaiwanOptionDaily")
+    a, b = json.loads(json.dumps(base["v"])), json.loads(json.dumps(e["v"]))
+    assert b["oi"].pop("pc_match") is None and b["oi"].pop("pc_ref") is None      # 對帳來源也是 FinMind，不算獨立
+    assert a["oi"].pop("pc_match") is True and a["oi"].pop("pc_ref")
+    assert a["flow"] == b["flow"] and a["oi"] == b["oi"] and a["chain"] == b["chain"]
+    for k in ("front", "month", "next", "rr25", "weekly", "front_minus_month", "month_minus_next"):
+        assert a["vol"][k] == b["vol"][k], k
+
+
+def test_refused_exchange_still_waits_before_1730():
+    from pool import calendar as cal
+    d = tempfile.mkdtemp()
+    early, late = (runmod.run(_Refused(), Store(d), cal.parse_now(f"2026-11-20T{t}:00"), trigger="test")["items"]["opt_struct"]
+                   for t in ("16:20", "17:35"))
+    assert early["status"] == "missing" and "v" not in early and late["status"] == "ok"       # 沒有獨立對帳不提早定案，下一輪補上
+
+
+@pytest.mark.parametrize("err", [_SE("格式不對"), None], ids=["bad-format", "reachable"])
+def test_finmind_is_not_used_unless_the_exchange_is_unreachable(err):
+    """期交所有回應時不能改來源選邊：這裡讓逐履約價檔少一批列，口數和對帳來源不符。"""
+    class Short(_Refused):
+        def bytes(self, url, params=None, post=None):
+            raw = FixtureHttp.bytes(self, url, params, post)
+            if "optDataDown" in url and post["queryStartDate"] == "2026/11/20":
+                if self.err:
+                    raise self.err
+                return b"\n".join(raw.split(b"\n")[:2000])
+            return raw
+
+        def json(self, url, params=None):
+            return FixtureHttp.json(self, url, params)
+    assert _os(Short(err=err))["status"] == "missing"
+
+
+@pytest.mark.parametrize("edit", [
+    lambda ds, rows: [dict(r, settlement_price=0.0) for r in rows] if ds == "TaiwanOptionDaily" else rows,
+    lambda ds, rows: rows + rows[:1], lambda ds, rows: [dict(rows[0], open_interest=-5)] + rows[1:] if ds == "TaiwanOptionDaily" else rows,
+    lambda ds, rows: [dict(rows[0], option_id="TEO")] + rows[1:],
+    lambda ds, rows: [r for r in rows if not (r["date"] == "2026-11-20" and r.get("institutional_investors") == "投信")]],
+    ids=["no-settle", "duplicate", "negative", "other-product", "missing-trust"])
+def test_finmind_structure_refuses_bad_rows(edit):
+    assert _os(_Refused(edit))["status"] in ("missing", "pending")
