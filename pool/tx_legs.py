@@ -7,7 +7,11 @@
 2. series/tx_settle.csv：date,contract,scheduled,settle。期交所「最後結算價」頁列出的月契約實際結算日，scheduled 是第三個星期三。
    series/tx_settle_adjusted.csv 是其中 date 和 scheduled 不同的列；檔案在、沒有列，代表查過而且沒有調整。
 
-每輪重新驗證最近兩筆口數及結算日，各最多一次請求。失敗保留快取；正式 H6 須核對本輪驗證紀錄。"""
+每輪重新驗證最近兩筆口數及結算日，各最多一次請求。失敗保留快取；正式 H6 須核對本輪驗證紀錄。
+
+口數的備援（2027-01-01）：期交所官網回 HTTP 錯誤碼（2027-01-01 06:32 起連續 403）時，改向 FinMind 取同一份多空口數，
+多一次請求。核對條件相同，另外已存的期交所口數和 FinMind 不同時，那一天不算核對過，也不改寫。逾時不改抓，免得拖慢
+盤前那輪。實際來源記在收據的 legs_source，改抓的原因記在 notes。結算日沒有備援。"""
 from __future__ import annotations
 import copy
 import csv
@@ -18,6 +22,7 @@ import io
 import json
 import re
 import sys
+from .http import HttpStatus
 from .store import _atomic_write, _csv_text
 from .txo import _nth_weekday
 from .util import SourceError, iso, parse_date
@@ -28,6 +33,8 @@ ADJUSTED = "tx_settle_adjusted"
 LEGS_URL = "https://www.taifex.com.tw/cht/3/futContractsDateDown"
 SETTLE_URL = "https://www.taifex.com.tw/cht/5/futIndxFSP"
 WHO = {"外資及陸資": "foreign", "投信": "trust", "自營商": "dealer"}
+FM_LEGS = "TaiwanFuturesInstitutionalInvestors"
+FM_WHO = {"外資": "foreign", "投信": "trust", "自營商": "dealer"}
 TIMEOUT = 10              # 秒。每輪都要重核，來源慢的時候寧可這一輪不核，也不能拖住整份資料（盤前 08:12 那輪只有三分鐘餘裕）
 BACK = 40                 # 往回檢查的交易日數
 MAX_DELAY = 20            # 結算日順延超過這麼多天就當成解析錯誤
@@ -90,8 +97,27 @@ def parse_legs(text: str) -> dict:
     return {d: v for d, v in out.items() if d not in bad and len(v) == 3 and any(map(any, v.values()))}
 
 
+def parse_fm_legs(rows) -> dict:
+    """FinMind 的 TX 多空口數。身份不明、重複、缺漏、非整數或負數的那一天整天不收，和 parse_legs 相同。"""
+    out, bad = {}, set()
+    for r in rows:
+        d = None
+        try:
+            d = _day(r["date"])
+            who = FM_WHO.get(r["institutional_investors"])
+            pair = r["long_open_interest_balance_volume"], r["short_open_interest_balance_volume"]
+            if r["futures_id"] != "TX" or who is None or who in out.get(d, {}) or any(type(x) is not int or x < 0 for x in pair):
+                raise SourceError("列不合格")
+            out.setdefault(d, {})[who] = pair
+        except (KeyError, TypeError, ValueError, SourceError):
+            if d is None:
+                raise SourceError("FinMind 多空口數日期錯誤") from None
+            bad.add(d)
+    return {d: v for d, v in out.items() if d not in bad and len(v) == 3 and any(map(any, v.values()))}
+
+
 def ensure_legs(http, store, D: dt.date, status=None) -> str | None:
-    """至多一次請求：補最近 40 筆，並重新確認最近兩筆，攔截同淨額的多空修訂。"""
+    """期交所至多一次請求，被拒時再向 FinMind 取一次：補最近 40 筆，並重新確認最近兩筆，攔截同淨額的多空修訂。"""
     status = {} if status is None else status
     wanted, invalid = {}, set()
     net_sha = _sha_file(store, "fut_oi")
@@ -125,9 +151,21 @@ def ensure_legs(http, store, D: dt.date, status=None) -> str | None:
     lack = [d for d in want if d in refresh or not good(d)]
     fill = []
     if lack:
-        raw = http.bytes(LEGS_URL, post={"queryStartDate": lack[0].replace("-", "/"), "queryEndDate": lack[-1].replace("-", "/"), "commodityId": ""})
-        status["legs_raw_sha256"] = hashlib.sha256(raw).hexdigest()
-        got = parse_legs(raw.decode("big5", "strict"))
+        try:
+            raw = http.bytes(LEGS_URL, post={"queryStartDate": lack[0].replace("-", "/"), "queryEndDate": lack[-1].replace("-", "/"), "commodityId": ""})
+            got, source = parse_legs(raw.decode("big5", "strict")), "TAIFEX:futContractsDateDown"
+        except HttpStatus as first:
+            try:
+                rows = http.finmind(FM_LEGS, "TX", lack[0], lack[-1])
+                raw = json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")
+                got, source = parse_fm_legs(rows), f"FinMind:{FM_LEGS}"
+            except Exception as e:  # noqa: BLE001
+                raise SourceError(f"{first}；FinMind 也失敗（{type(e).__name__}）") from None
+            # 期交所的舊列和 FinMind 不同，分不出誰對：那一天不算核對過，舊列留著
+            kept = {d: {r["identity"]: (_lots(r["long_oi"]), _lots(r["short_oi"])) for r in have[d]} for d in lack if good(d)}
+            got = {d: v for d, v in got.items() if kept.get(d, v) == v}
+            status["notes"] = [f"{LEGS} 改用 FinMind：{first}"]
+        status["legs_raw_sha256"], status["legs_source"] = hashlib.sha256(raw).hexdigest(), source
         fill = [d for d in lack if d in got and {w: a-b for w, (a,b) in got[d].items()} == want[d]]
         if net_sha != _sha_file(store, "fut_oi"):      # 抓取期間淨額被改過，就不能拿舊淨額當依據寫檔
             raise SourceError("抓取期間 fut_oi 變動")
