@@ -1,7 +1,7 @@
 {
  "schema": "tw-data-pool/2",
- "generated_at": "2027-01-02T06:02:07+08:00",
- "snapshot_id": "fec1675d",
+ "generated_at": "2027-01-02T10:07:54+08:00",
+ "snapshot_id": "2519aed1",
  "calendar": {
   "tw_last": "2026-12-31",
   "tw_prev": "2026-12-30",
@@ -11866,7 +11866,7 @@
   "tx_night": {
    "asof": "2027-01-04",
    "status": "ok",
-   "src": "TAIFEX:futDataDown",
+   "src": "FinMind:TaiwanFuturesDaily",
    "v": {
     "trading_date": "2027-01-04",
     "session": "12/31 15:00～01/01 05:00",
@@ -11879,6 +11879,7 @@
     "chg_pct": -1.31,
     "volume": 25859
    },
+   "rev": 0,
    "available_at": "2027-01-01T05:12:23.018502+08:00"
   },
   "tx_night_live": {
