@@ -23,6 +23,7 @@ ALLOWED = {
 }
 MAX_BYTES = 8 * 1024 * 1024
 FINMIND = "https://api.finmindtrade.com/api/v4/data"
+FINMIND_SNAP = "https://api.finmindtrade.com/api/v4/taiwan_futures_snapshot"
 
 
 class HttpStatus(SourceError):
@@ -104,6 +105,16 @@ class Http:
     def _token_invalid(self, why: str, dataset: str) -> None:
         self.token_state = "invalid"   # 金鑰失效：本次後續請求改免金鑰
         self.token_reason = f"{why}（{dataset}）"
+
+    def finmind_futures_snapshot(self, data_id: str) -> list:
+        """期貨快照（贊助會員）。沒有有效金鑰就不送；錯誤只留狀態碼，不照錄上游訊息。"""
+        if not self.token or self.token_state == "invalid":
+            raise SourceError("FinMind 期貨快照需要有效金鑰")
+        j = self.json(FINMIND_SNAP, {"data_id": data_id}, headers={"Authorization": f"Bearer {self.token}"})
+        st = j.get("status")
+        if st != 200:
+            raise SourceError(f"FinMind 期貨快照：status {st if type(st) is int else '?'}")
+        return j.get("data") or []
 
     # ---- FinMind ----
     def finmind(self, dataset: str, data_id: str | None, start: str, end: str) -> list:
