@@ -83,7 +83,7 @@ GitHub Actions（每天 9 次，見第 5 節）
 | taiex、tpex | FinMind | 證交所、櫃買 | 收盤與證交所 MI_INDEX 比對 |
 | inst_spot 三大法人 | 證交所 BFI82U | FinMind | 外資含外資自營；自營含避險 |
 | fut_inst、opt_inst | 期交所 OpenAPI | fut_inst：官網下載 futContractsDateDown，再 FinMind；opt_inst：FinMind | OpenAPI 只給最新一日，要核對 Date；而且隔天早上才換日（2026-12-03 15:31 實測官網下載已有當日、OpenAPI 仍是前一日），當晚由官網下載或 FinMind 提供 |
-| tx_day、tx_night | 期交所 futDataDown | FinMind | 夜盤歸屬下一個交易日；近月取 6 碼最小者 |
+| tx_day、tx_night | 期交所 futDataDown | FinMind（夜盤在日成交未收錄時用期貨快照） | 夜盤歸屬下一個交易日；近月取 6 碼最小者 |
 | txo_oi | FinMind（逐履約價） | 期交所 optDataDown | 排除當日到期契約；週選有 W（週三）與 F（週五）兩種 |
 | pc_ratio | 期交所 OpenAPI | 由 txo_oi 自算 | 兩者必須相等，當作 txo_oi 的檢核 |
 | large_traders | 期交所 OpenAPI | 期交所 largeTraderFutDown CSV（OpenAPI 晚一天時） | 取 TX、全部月份（OpenAPI 999912、CSV 999999）；2026-11-24 兩來源逐欄相同 |

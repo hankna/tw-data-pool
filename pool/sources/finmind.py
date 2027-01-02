@@ -2,6 +2,8 @@
 from __future__ import annotations
 import datetime as dt
 import math
+import re
+import sys
 from ..util import NotYet, SourceError, num, rnd, iso, parse_date
 from .tpex import change_pct
 from ..txo import expiry
@@ -225,20 +227,56 @@ def tx_day(ctx):
 
 
 def tx_night(ctx):
+    """日成交有歸屬日的盤後列就用它；沒有（官方更新時間是 16:30，清晨不保證有）再用期貨快照。
+    快照失敗不改變原本的結果：照樣是日成交那邊的尚未公布或錯誤。"""
     N = parse_date(ctx.cal["_night_trade"])
-    try:                                      # 探針：核對快照格式與夜盤收盤是否相符，確認後改成備援
-        import json
-        import sys
-        rows = ctx.http.finmind_futures_snapshot("TXF")
-        print(f"[夜盤快照] {len(rows)} 列 " + json.dumps(rows[:12], ensure_ascii=False), file=sys.stderr)
-    except Exception as e:  # noqa: BLE001
-        print(f"[夜盤快照] {type(e).__name__}", file=sys.stderr)
-    r = _tx(ctx, N, "after_market")
-    if parse_date(r["date"]) != N:            # 歸屬日以來源列的交易日期為準（DP-4）
-        raise NotYet(f"FinMind 盤後列的交易日期 {r['date']} 不是歸屬日 {iso(N)}")
+    try:
+        r = _tx(ctx, N, "after_market")
+        if parse_date(r["date"]) != N:        # 歸屬日以來源列的交易日期為準（DP-4）
+            raise NotYet(f"FinMind 盤後列的交易日期 {r['date']} 不是歸屬日 {iso(N)}")
+    except (NotYet, SourceError) as first:
+        try:
+            return _night_snapshot(ctx, N), N
+        except Exception as e:  # noqa: BLE001
+            why = str(e)[:80] if isinstance(e, (NotYet, SourceError)) else ""
+            print(f"[夜盤快照] 不採用：{type(e).__name__} {why}", file=sys.stderr)
+        raise first
     return {"trading_date": iso(N), "session": ctx.cal["_night_session"], "contract": r["contract_date"],
             "open": r["open"], "high": r["max"], "low": r["min"], "close": r["close"], "chg": r["spread"],
             "chg_pct": r["spread_per"], "volume": r["volume"]}, N
+
+
+def _night_snapshot(ctx, N):
+    """資料日 D 當晚 15:00 到隔天 05:00 的夜盤收盤，取自 FinMind 期貨快照（贊助會員，約 30 秒更新）。
+    2027-01-02 核對：202701 的開高低收、漲跌、漲跌幅、成交量和期交所 futDataDown 七項全部相同，最後成交 05:00:00.023。
+    近月最後成交要在 04:30～05:01 之間，而且本批次要在 05:05 之後開跑，才算收盤價。"""
+    tw = dt.timezone(dt.timedelta(hours=8))
+    D = parse_date(ctx.cal["_night_start"])
+    end = dt.datetime.combine(D + dt.timedelta(days=1), dt.time(5))
+    now = (ctx.now.astimezone(tw) if ctx.now.tzinfo else ctx.now).replace(tzinfo=None)
+    if now < end + dt.timedelta(minutes=5):
+        raise NotYet("夜盤還沒收盤")
+    rows = []
+    for r in ctx.http.finmind_futures_snapshot("TXF"):
+        m = re.fullmatch(r"TXF([A-L])(\d)", str(r.get("futures_id")))      # TXFR1、TXFR2 是連續月代號，不收
+        if not m:
+            continue
+        y = N.year - N.year % 10 + int(m.group(2))
+        y += 10 if y < N.year else 0
+        c = f"{y}{'ABCDEFGHIJKL'.index(m.group(1)) + 1:02d}"
+        if expiry(c, ctx.days) >= N:                                     # 前一天剛結算的契約可能還留在快照裡
+            rows.append({**r, "contract_date": c, "volume": _lots(r, "total_volume"), "_t": dt.datetime.fromisoformat(str(r["date"]))})
+    if len({r["contract_date"] for r in rows}) != len(rows):
+        raise SourceError("FinMind 期貨快照契約重複")
+    r = _near(rows, N, ctx.days)          # 先認近月再看時間：日盤開盤後近月已有日盤成交，不能因此改拿遠月的夜盤價
+    if not end - dt.timedelta(minutes=30) <= r["_t"] <= end + dt.timedelta(minutes=1):
+        raise NotYet(f"快照近月最後成交 {r['_t']:%m/%d %H:%M}，不是夜盤收盤")
+    o, h, lo, c, chg, pct = (r[k] for k in ("open", "high", "low", "close", "change_price", "change_rate"))
+    if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in (o, h, lo, c, chg, pct)) \
+            or not 0 < lo <= min(o, c) <= max(o, c) <= h or not c - chg > 0 or abs(100 * chg / (c - chg) - pct) > 0.02:
+        raise SourceError("FinMind 期貨快照價格不合理")
+    return {"trading_date": iso(N), "session": ctx.cal["_night_session"], "contract": r["contract_date"], "open": o, "high": h,
+            "low": lo, "close": c, "chg": chg, "chg_pct": pct, "volume": r["volume"], "_src": "FinMind:taiwan_futures_snapshot"}
 
 
 def txo_rows(ctx):
