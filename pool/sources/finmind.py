@@ -226,6 +226,13 @@ def tx_day(ctx):
 
 def tx_night(ctx):
     N = parse_date(ctx.cal["_night_trade"])
+    try:                                      # 探針：核對快照格式與夜盤收盤是否相符，確認後改成備援
+        import json
+        import sys
+        rows = ctx.http.finmind_futures_snapshot("TXF")
+        print(f"[夜盤快照] {len(rows)} 列 " + json.dumps(rows[:12], ensure_ascii=False), file=sys.stderr)
+    except Exception as e:  # noqa: BLE001
+        print(f"[夜盤快照] {type(e).__name__}", file=sys.stderr)
     r = _tx(ctx, N, "after_market")
     if parse_date(r["date"]) != N:            # 歸屬日以來源列的交易日期為準（DP-4）
         raise NotYet(f"FinMind 盤後列的交易日期 {r['date']} 不是歸屬日 {iso(N)}")
